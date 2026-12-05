@@ -114,9 +114,11 @@ def prepare_keyd_engine():
 
 SYSTEMCTL = '''#!/bin/sh
 echo "$*" >> /run/mock/calls
+if test -f "/run/mock/fail-$1"; then echo 'service query failed' >&2; exit 2; fi
+if test -f "/run/mock/hang-$1"; then exec /usr/bin/sleep 60; fi
 case "$1" in
-is-active) test -f /run/mock/running;;
-is-enabled) test -f /run/mock/enabled;;
+is-active) if test -f /run/mock/running; then echo active; else echo inactive; exit 3; fi;;
+is-enabled) if test -f /run/mock/enabled; then echo enabled; else echo disabled; exit 1; fi;;
 start)
   if test "$2" = omarchy-keylayers-recover.service; then
     if ! test -f /run/mock/recovery-started; then
@@ -176,6 +178,7 @@ class HelperIntegration(unittest.TestCase):
         install_binary(REPO / "target/debug/omarchy-keylayers-helper", self.root / HELPER.lstrip("/"))
         install_binary("/bin/sh", self.root / "bin/sh")
         install_binary("/usr/bin/rm", self.root / "usr/bin/rm")
+        install_binary("/usr/bin/sleep", self.root / "usr/bin/sleep")
         # A bind mount preserves urandom's uniqueness across multiple transactions.
         for device in ["urandom", "null"]:
             (self.root / "dev" / device).touch()
@@ -239,6 +242,48 @@ class HelperIntegration(unittest.TestCase):
         self.invoke("apply", request=REQUEST, success=False)
         self.assertFalse(self.managed())
         self.assertFalse(self.pending().exists())
+
+    def test_service_query_failures_preserve_original_state_before_apply(self):
+        (self.root / "run/mock/running").touch()
+        (self.root / "run/mock/enabled").touch()
+        for operation in ("is-active", "is-enabled"):
+            with self.subTest(operation=operation):
+                failure = self.root / "run/mock" / f"fail-{operation}"
+                failure.touch()
+                self.invoke("apply", request=GENERAL, success=False)
+                self.assertFalse(self.managed())
+                self.assertFalse(self.pending().exists())
+                self.assertTrue((self.root / "run/mock/running").exists())
+                self.assertTrue((self.root / "run/mock/enabled").exists())
+                failure.unlink()
+
+    def test_hung_service_queries_are_bounded_before_apply(self):
+        for operation in ("is-active", "is-enabled"):
+            with self.subTest(operation=operation):
+                marker = self.root / "run/mock" / f"hang-{operation}"
+                marker.touch()
+                started = time.monotonic()
+                self.invoke("apply", request=GENERAL, success=False)
+                self.assertLess(time.monotonic() - started, 7)
+                self.assertFalse(self.managed())
+                self.assertFalse(self.pending().exists())
+                marker.unlink()
+
+    def test_hung_worker_query_releases_lock_and_retains_recovery_journal(self):
+        token = self.apply(GENERAL)
+        journal = json.loads(self.pending().read_text())
+        journal["deadline"] = 0
+        self.pending().write_text(json.dumps(journal))
+        marker = self.root / "run/mock/hang-is-enabled"
+        marker.touch()
+        started = time.monotonic()
+        self.invoke("worker", token, success=False)
+        self.assertLess(time.monotonic() - started, 7)
+        self.assertTrue(self.pending().exists())
+        marker.unlink()
+        self.invoke("recover", uid="0")
+        self.assertFalse(self.pending().exists())
+        self.assertFalse(self.managed())
 
     def test_multilayer_upgrade_of_legacy_managed_config_and_rollback(self):
         first = self.apply()

@@ -185,20 +185,67 @@ fn command(path: &str, args: &[&str]) -> Result<()> {
     Ok(())
 }
 
-fn running() -> bool {
-    Command::new("/usr/bin/systemctl")
-        .args(["is-active", "--quiet", "keyd.service"])
+fn service_state(operation: &str) -> Result<String> {
+    let mut child = Command::new("/usr/bin/systemctl")
+        .args([operation, "keyd.service"])
         .env_clear()
-        .status()
-        .is_ok_and(|s| s.success())
+        .env("LANG", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let started = Instant::now();
+    while child.try_wait()?.is_none() {
+        if started.elapsed() > Duration::from_secs(5) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(
+                format!("systemctl {operation} timed out; service state is unknown").into(),
+            );
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let output = child.wait_with_output()?;
+    let state = String::from_utf8(output.stdout)?.trim().to_owned();
+    if !output.stderr.is_empty() || state.is_empty() {
+        return Err(format!(
+            "Cannot determine keyd service state: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    if !output.status.success() {
+        let known_inactive = operation == "is-active"
+            && output.status.code() == Some(3)
+            && matches!(state.as_str(), "inactive" | "failed");
+        let known_disabled = operation == "is-enabled"
+            && output.status.code() == Some(1)
+            && matches!(state.as_str(), "disabled" | "masked" | "masked-runtime");
+        if !known_inactive && !known_disabled {
+            return Err(format!(
+                "systemctl {operation} failed; service state is unknown ({state})"
+            )
+            .into());
+        }
+    }
+    Ok(state)
 }
 
-fn enabled() -> bool {
-    Command::new("/usr/bin/systemctl")
-        .args(["is-enabled", "--quiet", "keyd.service"])
-        .env_clear()
-        .status()
-        .is_ok_and(|s| s.success())
+fn running() -> Result<bool> {
+    match service_state("is-active")?.as_str() {
+        "active" | "reloading" => Ok(true),
+        "inactive" | "failed" => Ok(false),
+        state => Err(format!("Cannot safely determine whether keyd is running ({state})").into()),
+    }
+}
+
+fn enabled() -> Result<bool> {
+    match service_state("is-enabled")?.as_str() {
+        "enabled" | "enabled-runtime" | "linked" | "linked-runtime" | "alias" | "static"
+        | "indirect" | "generated" => Ok(true),
+        "disabled" | "masked" | "masked-runtime" => Ok(false),
+        state => Err(format!("Cannot safely determine whether keyd is enabled ({state})").into()),
+    }
 }
 
 fn safe_name(name: &str) -> bool {
@@ -276,10 +323,10 @@ fn finish(p: &Pending) -> Result<()> {
     // Clearing the final mapping releases service ownership just like Disable.
     // Keep the committed journal until cleanup finishes so recovery can retry it.
     if p.after.files.is_empty() && matches!(actual(true), Ok(files) if files.is_empty()) {
-        if !p.after.original_enabled && enabled() {
+        if !p.after.original_enabled && enabled()? {
             command("/usr/bin/systemctl", &["disable", "keyd.service"])?;
         }
-        if !p.after.original_running && running() {
+        if !p.after.original_running && running()? {
             command("/usr/bin/systemctl", &["stop", "keyd.service"])?;
         }
     }
@@ -303,10 +350,10 @@ fn restore(p: &Pending, reload: bool) -> Result<()> {
         &serde_json::to_string(&p.before)?,
     )?;
     let no_foreign = actual(true).is_ok();
-    if no_foreign && p.before.files.is_empty() && !p.before.original_enabled && enabled() {
+    if no_foreign && p.before.files.is_empty() && !p.before.original_enabled && enabled()? {
         command("/usr/bin/systemctl", &["disable", "keyd.service"])?;
     }
-    if reload && running() {
+    if reload && running()? {
         command("/usr/bin/keyd", &["reload"])?;
         if no_foreign && !p.was_running && p.before.files.is_empty() {
             command("/usr/bin/systemctl", &["stop", "keyd.service"])?;
@@ -350,8 +397,8 @@ fn begin(files: Files) -> Result<String> {
         actual(true)?;
     }
     if before.files.is_empty() {
-        before.original_enabled = enabled();
-        before.original_running = running();
+        before.original_enabled = enabled()?;
+        before.original_running = running()?;
     }
     for (name, content) in &files {
         if !safe_name(name) {
@@ -382,7 +429,7 @@ fn begin(files: Files) -> Result<String> {
             original_running: before.original_running,
         },
         committed: false,
-        was_running: running(),
+        was_running: running()?,
     };
     save_pending(&p)?;
     let unit = format!("omarchy-keylayers-rollback-{}", p.id);
@@ -426,7 +473,7 @@ fn confirm(id: &str) -> Result<()> {
         return Err("preview expired and was reverted".into());
     }
     verify_owned(&p.after.files)?;
-    if !running() {
+    if !running()? {
         return Err("keyd is not running; cannot confirm".into());
     }
     if !p.after.files.is_empty() {

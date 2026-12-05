@@ -1,0 +1,12 @@
+[Unit]
+Description=Recover interrupted Keylayers keyboard configuration
+Before=keyd.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/omarchy-keylayers/helper recover
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

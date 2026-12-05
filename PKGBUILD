@@ -1,0 +1,35 @@
+# Build from the source directory with: makepkg -si
+# Keep makepkg's disposable src/pkg directories away from Rust's source tree.
+BUILDDIR="$startdir/target/makepkg"
+pkgname=omarchy-keylayers
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Visual terminal editor for Omarchy keyboard remapping'
+arch=('x86_64' 'aarch64')
+license=('MIT')
+depends=('keyd>=2.6.0' 'sudo' 'systemd')
+makedepends=('cargo')
+install=packaging/omarchy-keylayers.install
+# Cargo's release profile already performs LTO and stripping.
+options=('!lto' '!debug' '!strip')
+
+build() {
+  cd "$startdir"
+  cargo build --release --locked
+}
+
+check() {
+  cd "$startdir"
+  cargo test --locked
+}
+
+package() {
+  cd "$startdir"
+  install -Dm755 target/release/omarchy-keylayers "$pkgdir/usr/bin/omarchy-keylayers"
+  install -Dm755 target/release/omarchy-keylayers-helper "$pkgdir/usr/lib/omarchy-keylayers/helper"
+  install -Dm644 packaging/omarchy-keylayers-recover.service "$pkgdir/usr/lib/systemd/system/omarchy-keylayers-recover.service"
+  install -Dm644 packaging/keyd-recovery.conf "$pkgdir/usr/lib/systemd/system/keyd.service.d/50-keylayers-recovery.conf"
+  install -Dm644 packaging/omarchy-keylayers.desktop "$pkgdir/usr/share/applications/omarchy-keylayers.desktop"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "shz.keylayers",
+  "name": "Keylayers",
+  "version": "0.1.0",
+  "author": "shz",
+  "description": "Open the visual keyboard remapping editor with optional layers",
+  "kinds": ["menu"],
+  "entryPoints": { "menu": "Launcher.qml" }
+}

@@ -2,6 +2,7 @@
 
 ## 0.1.0
 
+- Replaced the terminal editor with a native `eframe` 0.38 GUI (`Keyboard`, `Layers`, `Devices`, and `Help` tabs, clickable physical keycaps, right-hand inspector, searchable outputs, undo/restore, separate draft saving and review/apply, logical post-remap key tester, graphical Polkit/`pkexec` authentication, direct GUI launchers, and headless `egui_kittest` tests) while preserving the v3 schema, helper, and independent 45-second rollback.
 - Added a practical setup/remapping/testing/recovery walkthrough and reproducible full-size layout previews.
 - Keep full-size keyboards bordered at intermediate widths, distinguish numpad keys, prevent compact-layout overlap, and allow returning from expired previews with visible errors.
 - Restore terminal modes on external termination, honor XDG-only setups and flag-like filenames, and allow incomplete draft import/export round trips.

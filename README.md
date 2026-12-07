@@ -31,12 +31,60 @@ Keyboard capabilities do not reveal exact physical geometry. Layout suggestions 
 
 Terminal capture receives logical input after remapping and cannot identify the originating physical keyboard. Enhanced terminals can report press/release and some standalone modifiers; other terminals show brief recent-key feedback. Diagram selection and searchable key pickers work without capture. The editor does not listen to raw input devices or stop keyd to capture keys.
 
+## How to use it
+
+### Open the real editor
+
+Build and install the native package using the instructions below, then run `omarchy-keylayers` or launch Keylayers from the application launcher. `--demo` is a separate sandbox: it has a synthetic keyboard and cannot apply changes to your real keyboard.
+
+The package contains both the editor and its privileged helper. Running a newly built editor beside an older installed helper is enough to explore the UI, but applying changes requires reinstalling the matching native package with `makepkg -si`.
+
+### Choose your keyboard and its diagram
+
+1. Click the keyboard dropdown and choose the device you want to change. A laptop's built-in keyboard may be named **AT Translated Set 2 keyboard** rather than the laptop model.
+2. Click the layout dropdown and choose the closest physical diagram. **Full-size** includes a numpad; **TKL** omits it; **60%** is compact. **ANSI** has a horizontal Enter key; **ISO** has a tall Enter key and an extra key beside Left Shift.
+3. Check that the keys you intend to edit are shown in the expected positions. Layout choice changes the drawing, not the keyboard's language or mappings.
+
+An automatically suggested layout is an approximation. Linux drivers can advertise ISO/numpad keys that are absent from the actual keyboard, especially on laptops. Choose the correct template manually when the suggestion is wrong; the choice is saved for that device. Custom/split geometry is not inferred automatically.
+
+### Example: make Caps Lock act as Ctrl
+
+1. Stay in **Normal keys**. No layer is needed.
+2. Click **Caps Lock** in the diagram. The inspector below shows **Caps Lock → Caps Lock** if it is unchanged.
+3. Click **Change key**, then **Act as a modifier**.
+4. Click **Left Ctrl** in the list, or type `ctrl` to filter it and press Enter.
+5. The inspector now shows **Caps Lock → Left Ctrl**. This is a draft: your actual keyboard has not changed yet.
+
+For an ordinary remap, use **Send another key** instead. For example, select F and choose Up arrow. Modifier choices are sided: Left/Right Ctrl, Shift, Alt and Super/Windows are distinct.
+
+You can use arrows to select a key, Enter to open its actions, and Escape to go back. **Undo** reverses a draft edit. **Pick by pressing** is optional and uses the input reaching the terminal; clicking the diagram is the reliable fallback when remapping or language settings make capture ambiguous.
+
+### Save, test and keep a remap
+
+**Save draft** stores your work for later; it does not activate it. To activate:
+
+1. Click **Review & apply**. Resolve any listed conflicts, then read the proposed changes and the affected device IDs. One ID can match multiple identical keyboards.
+2. Choose **Start 45s test**. Authenticate in the terminal when prompted. The independent recovery worker is armed before the new configuration is installed.
+3. Test in another application: for the example, hold Caps Lock and press C or another familiar Ctrl shortcut. Check the keys and modifiers you changed.
+4. Return to the editor and choose **Keep changes** before the test expires, or **Revert now** to undo it. An unconfirmed test is scheduled for automatic rollback even if the editor closes.
+
+**Test keys** on the main screen is different: it visualizes input the terminal receives now. It does not simulate draft mappings or activate them. Press Escape to finish that input test.
+
+### Restore keys or use optional layers
+
+- To restore one key, select it and choose **Restore**. Review and apply that draft to change the active configuration. Restoring the last remap removes this tool's assignment for that keyboard.
+- To remove all active mappings owned by this tool, close any dialog and press `d`, then confirm **Disable**; or run `omarchy-keylayers disable` from a working terminal.
+- To add a layer, select its intended trigger, open **Change key → Hold a layer**, then choose or create the layer. Give it a name and assign keys within it. For example, hold F12 for a Navigation layer in which H/J/K/L send arrow keys.
+- A layer trigger is consumed while held; it has no automatic tap action. It cannot also be an ordinary remap. Use **Layers → Settings** to change its trigger, rename it, duplicate it, or delete it. In a layer, **Use normal key** removes that layer's override and falls back to Normal keys.
+
+If input becomes unusable, keyd's emergency sequence is **Backspace + Escape + Enter**. Those source keys remain protected by this editor. More recovery details are below.
+
 ## Build and install
 
 Rust and Cargo are build dependencies; if missing, install a Rust toolchain through mise. Runtime keyd must use the Arch package, because it needs system service integration. Build as the ordinary user, never as root:
 
 ```bash
-cd /home/shz/Dev/omarchyKeyboard
+cd /path/to/omarchyKeyboard
 cargo build --release --locked
 cargo test --locked
 makepkg -si
@@ -60,6 +108,7 @@ The plugin launches the Rust TUI in Omarchy's default terminal. The launcher sup
 omarchy-keylayers
 omarchy-keylayers --demo
 omarchy-keylayers --ascii
+omarchy-keylayers --help
 omarchy-keylayers doctor
 omarchy-keylayers status
 omarchy-keylayers export <name> <file>
@@ -137,6 +186,8 @@ h = "end"
 
 The example device ID is illustrative; use your attached keyboard's ID. A portable exported preset contains only the profile fields, with no surrounding `assignments` table or device ID.
 
+The interactive selector currently uses `vendor:product` device IDs. Full `vendor:product:hash` selectors are accepted by the configuration backend, but the editor cannot yet correlate those hashes to attached interfaces and conservatively treats them as disconnected. Exact physical-model detection and independent assignment of identical keyboards remain limitations.
+
 ## Configuration and recovery
 
 The ordinary-user editor delegates system changes to the packaged, root-owned helper through terminal authentication. It never runs the TUI as root or installs a passwordless authorization rule. Keyd files use the `omarchy-keylayers-*.conf` namespace in `/etc/keyd/`; transaction state belongs to `/var/lib/omarchy-keylayers/`. Existing unrelated files are not merged or replaced.
@@ -168,7 +219,7 @@ python scripts/tui_preview.py
 
 Checks build and test the Rust code and validate the Omarchy manifest. The pseudo-terminal smoke test uses a synthetic keyboard and isolated drafts to exercise editing, saving, resize, quitting, and terminal restoration. The integration suite runs the real helper inside an unprivileged user/mount namespace and chroot, with keyd/systemd boundaries mocked. `--require` makes missing namespace support a failure rather than a skip. These checks do not install software or change host keyboard mappings.
 
-The optional preview script requires installed `tmux`, fontconfig and Python Pillow. It captures live demo frames in its own tmux server at 120x36, 80x24 and 60x24, then writes ANSI, text and rendered PNG frames to `target/previews/`. It uses an isolated configuration and does not touch existing tmux sessions. `--color` enables the preview palette even when `NO_COLOR` is set, only inside that isolated preview. `--states` also captures the action cards and modifier picker. For a plain render without a terminal, use `omarchy-keylayers --render-demo 120 36`.
+The optional preview script requires installed `tmux`, fontconfig and Python Pillow. It captures live demo frames in its own tmux server at 120x36, 80x24 and 60x24, then writes ANSI, text and rendered PNG frames to `target/previews/`. It uses an isolated configuration and does not touch existing tmux sessions. `--color` enables the preview palette even when `NO_COLOR` is set, only inside that isolated preview. `--states` also captures the action cards and modifier picker. Use `--layout iso-full --size 128x40` to reproduce a full-size keyboard at an intermediate terminal width; repeat `--size` for several sizes. For a plain render without a terminal, use `omarchy-keylayers --render-demo 120 36`.
 
 Integration scenarios include validation/reload failures, partial writes, boot recovery, terminal-independent expiry, ownership checks, symlinks, external edits, interrupted commit finalization, pending-preview disable, original service-state restoration, legacy configuration migration, multiple layers and preserving unrelated configurations. If an extracted Arch keyd binary is present at `target/keyd-fixture/usr/bin/keyd`, the integration suite also validates generated output against its real parser without installing keyd.
 

@@ -1,6 +1,6 @@
 # Keylayers visual editor redesign
 
-Status: general keyboard remapping redesign implemented locally. Updated 2026-12-04. Host keyboard mappings unchanged; hardware release validation remains outstanding.
+Status: general keyboard remapping redesign implemented and audited locally. Updated 2026-12-07. Host keyboard mappings unchanged; hardware release validation remains outstanding.
 
 ## Implementation checkpoint
 
@@ -10,7 +10,9 @@ Status: general keyboard remapping redesign implemented locally. Updated 2026-12
 - Added negotiated terminal capture/feedback and terminal-mode cleanup. Physical device capture remains deferred because keyd grabs active devices.
 - Added an isolated `--demo`, wide/compact/list layouts, ASCII mode and live PTY preview tooling. Demo saves use a separate configuration directory and cannot activate system mappings.
 - Preserved independent rollback and ownership markers; added bounded helper status receipts, fresh connection checks at Apply and full old/proposed file review.
-- Verification passed: 50 Rust tests, 29 isolated helper integrations, sided-modifier engine checks, real PTY mouse/capture/migration flows, Clippy and visual inspection of the main screen, action cards and modifier picker. See README for reproducible commands.
+- Verification passed: 56 Rust tests, 32 isolated helper integrations, sided-modifier engine checks, real PTY mouse/capture/migration/termination flows, CLI edge cases, Clippy, release build and visual inspection of full-size keyboards, action cards and modifier pickers. See README for reproducible commands.
+
+Audit fixes: intermediate-width full-size keycaps, distinct numpad labels, non-overlapping compact rows, suggested-layout labels, preview exit/error visibility, bounded service queries, modified-shortcut diagnostics, external-signal terminal cleanup, explicit demo paths, XDG-only setups and incomplete portable draft imports. Local Git history records the baseline and grouped fixes; the audit tag is a development checkpoint, not a hardware-validated release.
 
 Remaining before general distribution: actual hardware/VM validation, exact board definitions where justified, physical-capture feasibility, and marketplace publication. A QML GUI, chord outputs, macros and firmware tooling remain outside this implementation.
 

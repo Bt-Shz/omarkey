@@ -156,7 +156,18 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=ROOT / "target/previews")
     parser.add_argument("--color", action="store_true", help="Enable color only in the isolated preview, overriding NO_COLOR")
     parser.add_argument("--states", action="store_true", help="Also capture the selected-key actions and modifier picker")
+    parser.add_argument("--layout", choices=("ansi-tkl", "iso-tkl", "ansi-full", "iso-full", "ansi-60"), help="Use this geometry in the isolated demo")
+    parser.add_argument("--size", action="append", metavar="COLSxROWS", help="Capture this terminal size; repeat for several sizes")
     args = parser.parse_args()
+    sizes = []
+    for value in args.size or ("120x36", "80x24", "60x24"):
+        try:
+            width, height = map(int, value.lower().split("x"))
+        except ValueError:
+            parser.error(f"Invalid terminal size: {value}")
+        if not (36 <= width <= 300 and 16 <= height <= 150):
+            parser.error("Terminal sizes must be between 36x16 and 300x150")
+        sizes.append((width, height))
     binary = args.binary.resolve()
     if not binary.is_file() or not os.access(binary, os.X_OK):
         parser.error(f"Build the demo executable first: cargo build --locked ({binary})")
@@ -166,6 +177,10 @@ def main() -> None:
     output.mkdir(parents=True, exist_ok=True)
     socket = "keylayers-preview-" + uuid.uuid4().hex
     with tempfile.TemporaryDirectory(prefix="keylayers-preview-") as temporary:
+        if args.layout:
+            preferences = Path(temporary) / "omarchy-keylayers/demo/ui.toml"
+            preferences.parent.mkdir(parents=True)
+            preferences.write_text(f'version=1\n[layouts]\n"demo/ansi-tkl"="{args.layout}"\n')
         env = os.environ.copy()
         env["XDG_CONFIG_HOME"] = temporary
         env["COLORTERM"] = "truecolor"
@@ -192,7 +207,7 @@ def main() -> None:
                 if time.monotonic() >= deadline:
                     raise RuntimeError(f"Demo did not render its header within five seconds. Last frame:\n{initial}")
                 time.sleep(0.1)
-            for width, height in ((120, 36), (80, 24), (60, 24)):
+            for width, height in sizes:
                 tmux("resize-window", "-t", "preview:0", "-x", str(width), "-y", str(height))
                 time.sleep(0.5)
                 frame = capture(ansi=True, height=height)

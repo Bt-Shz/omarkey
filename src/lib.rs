@@ -679,6 +679,37 @@ fn canonical_bind_key(key: &str) -> String {
     .to_ascii_lowercase()
 }
 
+fn binding_conflicts(config: &Config, binds: &[serde_json::Value]) -> Result<Vec<String>, String> {
+    let consumed = consumed_keys(config);
+    let mut issues = Vec::new();
+    for bind in binds {
+        let key = bind["key"].as_str().unwrap_or("");
+        let canonical = canonical_bind_key(key);
+        if !consumed.contains(canonical.as_str()) {
+            continue;
+        }
+        let mask = bind["modmask"].as_u64().ok_or_else(|| {
+            format!("Cannot inspect modifiers for Hyprland binding {key}; activation blocked.")
+        })?;
+        // A release binding for a modifier can include that modifier's own bit.
+        let own_mask = match canonical.as_str() {
+            "leftshift" | "rightshift" => 1,
+            "leftcontrol" | "rightcontrol" => 4,
+            "leftalt" => 8,
+            "rightalt" => 8 | 128,
+            "leftmeta" | "rightmeta" => 64,
+            _ => 0,
+        };
+        if mask & !own_mask == 0 {
+            issues.push(format!(
+                "Hyprland binds {key} to {}. Remove or reassign that binding manually first.",
+                bind["dispatcher"].as_str().unwrap_or("an action")
+            ));
+        }
+    }
+    Ok(issues)
+}
+
 pub fn diagnostics(config: &Config) -> Vec<String> {
     let mut issues = match validate(config) {
         Ok(()) => Vec::new(),
@@ -691,21 +722,16 @@ pub fn diagnostics(config: &Config) -> Vec<String> {
     if config.assignments.is_empty() {
         return issues;
     }
-    let consumed = consumed_keys(config);
     match Command::new("/usr/bin/hyprctl")
         .args(["binds", "-j"])
         .output()
     {
         Ok(out) if out.status.success() => {
             match serde_json::from_slice::<serde_json::Value>(&out.stdout) {
-                Ok(serde_json::Value::Array(binds)) => {
-                    for bind in binds {
-                        let key = bind["key"].as_str().unwrap_or("");
-                        if consumed.contains(canonical_bind_key(key).as_str()) {
-                            issues.push(format!("Hyprland binds {key} to {}. Remove or reassign that binding manually first.", bind["dispatcher"].as_str().unwrap_or("an action")));
-                        }
-                    }
-                }
+                Ok(serde_json::Value::Array(binds)) => match binding_conflicts(config, &binds) {
+                    Ok(conflicts) => issues.extend(conflicts),
+                    Err(error) => issues.push(error),
+                },
                 _ => issues
                     .push("Cannot parse effective Hyprland bindings; activation blocked.".into()),
             }
@@ -974,6 +1000,30 @@ mod tests {
         ] {
             assert_eq!(canonical_bind_key(input), expected);
         }
+    }
+
+    #[test]
+    fn modified_shortcuts_do_not_block_normal_remaps_but_lone_keys_do() {
+        let mut config = config();
+        config.assignments[0].profile.mappings = BTreeMap::from([
+            ("f".into(), "g".into()),
+            ("leftcontrol".into(), "leftalt".into()),
+        ]);
+        let binds = vec![
+            serde_json::json!({"key":"F", "modmask":64, "dispatcher":"fullscreen"}),
+            serde_json::json!({"key":"Control_L", "modmask":64, "dispatcher":"exec"}),
+        ];
+        assert!(binding_conflicts(&config, &binds).unwrap().is_empty());
+        let lone = vec![
+            serde_json::json!({"key":"F", "modmask":0, "dispatcher":"exec"}),
+            serde_json::json!({"key":"Control_L", "modmask":4, "dispatcher":"exec", "release":true}),
+            serde_json::json!({"key":"Alt_R", "modmask":8, "dispatcher":"exec", "release":true}),
+        ];
+        assert_eq!(binding_conflicts(&config, &lone).unwrap().len(), 3);
+        assert!(
+            binding_conflicts(&config, &[serde_json::json!({"key":"F", "modmask":"64"})]).is_err()
+        );
+        assert!(binding_conflicts(&config, &[serde_json::json!({"key":"F"})]).is_err());
     }
 
     const LEGACY: &str = "version = 1\n[[assignments]]\ndevice = \"0001:0001\"\n[assignments.profile]\nversion = 1\nname = \"ESDF\"\nhold = \"rightalt\"\n[assignments.profile.mappings]\nf = \"right\"\n";

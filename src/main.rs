@@ -9,7 +9,7 @@ use crossterm::{
     terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
 };
 use devices::devices;
-use input::TerminalModes;
+use input::{StopSignals, TerminalModes};
 use omarchy_keylayers::{
     Assignment, Config, FORMAT_VERSION, diagnostics, generate, parse_config, parse_profile,
     presets, validate, validate_draft,
@@ -29,19 +29,16 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const HELPER: &str = "/usr/lib/omarchy-keylayers/helper";
 const DRAFT_LIMIT: usize = 65536;
 
-fn config_dir() -> Result<PathBuf> {
-    let path = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or(PathBuf::from(std::env::var_os("HOME").ok_or("HOME missing")?).join(".config"))
-        .join("omarchy-keylayers");
-    Ok(if std::env::args().any(|a| a == "--demo") {
-        path.join("demo")
-    } else {
-        path
-    })
+fn config_dir(demo: bool) -> Result<PathBuf> {
+    let path = match std::env::var_os("XDG_CONFIG_HOME") {
+        Some(path) => PathBuf::from(path),
+        None => PathBuf::from(std::env::var_os("HOME").ok_or("HOME missing")?).join(".config"),
+    }
+    .join("omarchy-keylayers");
+    Ok(if demo { path.join("demo") } else { path })
 }
-fn load() -> Result<Config> {
-    let path = config_dir()?.join("config.toml");
+fn load(demo: bool) -> Result<Config> {
+    let path = config_dir(demo)?.join("config.toml");
     if !path.exists() {
         return Ok(Config {
             version: FORMAT_VERSION,
@@ -83,8 +80,8 @@ fn write_atomic(path: &Path, text: &str) -> Result<()> {
     }
     result
 }
-fn save(cfg: &Config) -> Result<()> {
-    save_at(&config_dir()?.join("config.toml"), cfg)
+fn save(cfg: &Config, demo: bool) -> Result<()> {
+    save_at(&config_dir(demo)?.join("config.toml"), cfg)
 }
 fn save_at(path: &Path, cfg: &Config) -> Result<()> {
     validate_draft(cfg).map_err(io::Error::other)?;
@@ -128,8 +125,8 @@ struct Preferences {
     version: u32,
     layouts: BTreeMap<String, String>,
 }
-fn preferences() -> Result<Preferences> {
-    let path = config_dir()?.join("ui.toml");
+fn preferences(demo: bool) -> Result<Preferences> {
+    let path = config_dir(demo)?.join("ui.toml");
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -320,17 +317,18 @@ fn outside<T>(
     result
 }
 fn tui(demo: bool) -> Result<()> {
-    let prefs = preferences()?;
-    let cfg = if demo && !config_dir()?.join("config.toml").exists() {
+    let prefs = preferences(demo)?;
+    let cfg = if demo && !config_dir(demo)?.join("config.toml").exists() {
         demo_config()
     } else {
-        load()?
+        load(demo)?
     };
     let ds = if demo {
         devices::demo_devices()
     } else {
         devices()?
     };
+    let stop = StopSignals::install()?;
     let mut t = ratatui::init();
     let result = (|| -> Result<()> {
         let mut modes = TerminalModes::enable()?;
@@ -339,6 +337,9 @@ fn tui(demo: bool) -> Result<()> {
         let mut dirty = true;
         let mut preview_second = None;
         loop {
+            if stop.requested() {
+                break;
+            }
             dirty |= app.feedback.expire();
             if !demo && refreshed.elapsed() > Duration::from_secs(3) {
                 if let Ok(ds) = devices() {
@@ -355,14 +356,25 @@ fn tui(demo: bool) -> Result<()> {
                 dirty = true;
                 preview_second = current_second;
             }
+            if stop.requested() {
+                break;
+            }
             if dirty {
                 t.draw(|f| app.draw(f))?;
                 dirty = false;
             }
-            if !event::poll(Duration::from_millis(100))? {
+            let polled = event::poll(Duration::from_millis(100));
+            if stop.requested() {
+                break;
+            }
+            if !polled? {
                 continue;
             }
-            let event = event::read()?;
+            let received = event::read();
+            if stop.requested() {
+                break;
+            }
+            let event = received?;
             dirty = true;
             if let Event::Key(k) = event {
                 app.feedback.observe(k);
@@ -386,7 +398,7 @@ fn tui(demo: bool) -> Result<()> {
                     Effect::None => {}
                     Effect::Quit => return Ok(true),
                     Effect::Save => {
-                        save(&app.cfg)?;
+                        save(&app.cfg, demo)?;
                         app.saved();
                         if app.take_saved_quit() {
                             return Ok(true);
@@ -394,7 +406,7 @@ fn tui(demo: bool) -> Result<()> {
                     }
                     Effect::SaveLayout => {
                         write_atomic(
-                            &config_dir()?.join("ui.toml"),
+                            &config_dir(demo)?.join("ui.toml"),
                             &toml::to_string_pretty(&Preferences {
                                 version: 1,
                                 layouts: app.layout_choices.clone(),
@@ -427,7 +439,7 @@ fn tui(demo: bool) -> Result<()> {
                                 return Err(issues.join("\n").into());
                             }
                             ensure_connected(&app.cfg, &devices()?)?;
-                            save(&app.cfg)?;
+                            save(&app.cfg, false)?;
                             app.saved();
                             app.feedback.clear();
                             let (token, elapsed, observed, state) =
@@ -538,7 +550,9 @@ fn ensure_connected(cfg: &Config, devices: &[devices::Device]) -> Result<()> {
 }
 fn main() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    args.retain(|arg| arg != "--ascii");
+    while args.first().is_some_and(|arg| arg == "--ascii") {
+        args.remove(0);
+    }
     if args.first().map(String::as_str) == Some("--plugin-version") {
         if args.get(1).map(String::as_str) != Some(env!("CARGO_PKG_VERSION")) {
             return Err(
@@ -547,13 +561,20 @@ fn main() -> Result<()> {
         }
         args.drain(..2);
     }
+    while args.first().is_some_and(|arg| arg == "--ascii") {
+        args.remove(0);
+    }
     match args.first().map(String::as_str) {
-        Some("--version") => {
+        Some("--help" | "-h") if args.len() == 1 => {
+            println!("Keyboard Studio — visual keyboard remapping\n\nUsage: omarchy-keylayers [--ascii] [COMMAND]\n\n  (no command)              Edit your real keyboard\n  --demo                    Explore an isolated demo\n  doctor                    Inspect configuration conflicts\n  status                    Show keyd service status\n  disable                   Remove this tool's active mappings\n  export <name> <file>      Export a portable profile\n  import <file>             Import a profile as a draft\n\nIn the editor: select a key, choose Change key, then Review & apply.\nF1 opens help. Saving a draft does not activate it.");
+            Ok(())
+        }
+        Some("--version") if args.len() == 1 => {
             println!("{}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         None => tui(false),
-        Some("--demo") => tui(true),
+        Some("--demo") if args[1..].iter().all(|arg| arg == "--ascii") => tui(true),
         Some("--render-demo") if args.len() == 3 => {
             let width: u16 = args[1].parse()?;
             let height: u16 = args[2].parse()?;
@@ -580,15 +601,15 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Some("doctor") => {
-            let c = load()?;
+        Some("doctor") if args.len() == 1 => {
+            let c = load(false)?;
             println!("{}", diagnostics(&c).join("\n"));
             for d in devices()? {
                 println!("{} {}", d.id, d.name);
             }
             Ok(())
         }
-        Some("status") => {
+        Some("status") if args.len() == 1 => {
             let status = Command::new("/usr/bin/systemctl")
                 .args(["is-active", "keyd"])
                 .output()?;
@@ -603,12 +624,12 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Some("disable") => {
+        Some("disable") if args.len() == 1 => {
             privileged(&["disable"], None)?;
             Ok(())
         }
         Some("export") if args.len() == 3 => {
-            let p = load()?
+            let p = load(false)?
                 .assignments
                 .into_iter()
                 .map(|a| a.profile)
@@ -632,7 +653,7 @@ fn main() -> Result<()> {
                 return Err("Import too large".into());
             }
             let profile = parse_profile(std::str::from_utf8(&raw)?).map_err(io::Error::other)?;
-            validate(&Config {
+            validate_draft(&Config {
                 version: FORMAT_VERSION,
                 assignments: vec![Assignment {
                     device: "0001:0001".into(),
@@ -640,7 +661,7 @@ fn main() -> Result<()> {
                 }],
             })
             .map_err(io::Error::other)?;
-            let mut c = load()?;
+            let mut c = load(false)?;
             let ds = devices()?;
             println!(
                 "Choose keyboard ID for imported profile ({}):",
@@ -660,13 +681,10 @@ fn main() -> Result<()> {
                 device: id.into(),
                 profile,
             });
-            save(&c)
+            save(&c, false)
         }
         _ => {
-            println!(
-                "omarchy-keylayers [--demo|doctor|status|disable|export <name> <file>|import <file>]"
-            );
-            Ok(())
+            Err("Usage: omarchy-keylayers [--ascii] [--demo|doctor|status|disable|export <name> <file>|import <file>]".into())
         }
     }
 }

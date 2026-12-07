@@ -17,6 +17,52 @@ use std::{
 
 static EXTRA_MODES: AtomicBool = AtomicBool::new(false);
 static KEYBOARD_PUSHED: AtomicBool = AtomicBool::new(false);
+static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn request_stop(_: libc::c_int) {
+    STOP_REQUESTED.store(true, Ordering::Relaxed);
+}
+
+/// Translate external termination into an ordinary TUI exit and restore handlers afterward.
+pub struct StopSignals {
+    previous: Vec<(libc::c_int, libc::sigaction)>,
+}
+
+impl StopSignals {
+    pub fn install() -> io::Result<Self> {
+        STOP_REQUESTED.store(false, Ordering::Relaxed);
+        let mut guard = Self {
+            previous: Vec::new(),
+        };
+        for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+            let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+            let mut previous: libc::sigaction = unsafe { std::mem::zeroed() };
+            action.sa_sigaction = request_stop as *const () as usize;
+            unsafe {
+                libc::sigemptyset(&mut action.sa_mask);
+            }
+            if unsafe { libc::sigaction(signal, &action, &mut previous) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            guard.previous.push((signal, previous));
+        }
+        Ok(guard)
+    }
+
+    pub fn requested(&self) -> bool {
+        STOP_REQUESTED.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for StopSignals {
+    fn drop(&mut self) {
+        for (signal, action) in self.previous.iter().rev() {
+            unsafe {
+                libc::sigaction(*signal, action, std::ptr::null_mut());
+            }
+        }
+    }
+}
 
 fn cleanup() -> io::Result<()> {
     let mut result = Ok(());

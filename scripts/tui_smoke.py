@@ -125,6 +125,18 @@ h = "end"
         assert process.wait(timeout=3) == 0
         assert termios.tcgetattr(slave) == initial, "Reopened terminal settings not restored"
         assert normal.read_text() == sentinel, "Demo reopen touched normal draft"
+        for stop_signal in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            since = len(output)
+            process = subprocess.Popen([str(binary), "--demo"], stdin=slave, stdout=slave, stderr=slave,
+                                       env={**os.environ, "XDG_CONFIG_HOME": directory, "TERM": "xterm-256color"})
+            pump(0.5)
+            assert b"Normal keys" in output[since:], "Signal test did not render"
+            process.send_signal(stop_signal)
+            pump(0.3)
+            assert process.wait(timeout=3) == 0, f"Unhandled termination: {stop_signal}"
+            assert termios.tcgetattr(slave) == initial, f"Terminal not restored after {stop_signal}"
+            for teardown in [b"\x1b[?1000l", b"\x1b[?2004l", b"\x1b[?1004l"]:
+                assert teardown in output[since:], f"Missing mode cleanup after {stop_signal}"
         print("PASS real PTY: clickable modifier card and picker, ordinary remap independent of layers, v1 migration, arbitrary layer trigger, undo/redo, isolated save/reopen, layout preference, demo apply refusal, resize, cleanup")
     except Exception:
         print(output[-5000:].decode(errors="replace"))
@@ -135,3 +147,60 @@ h = "end"
             process.wait()
         os.close(master)
         os.close(slave)
+
+with tempfile.TemporaryDirectory(prefix="keylayers-xdg-") as directory:
+    destination = Path(directory) / "export.toml"
+    subprocess.run([str(binary), "export", "ESDF", str(destination)],
+                   env={"PATH": os.defpath, "XDG_CONFIG_HOME": directory}, check=True)
+    assert tomllib.loads(destination.read_text())["name"] == "ESDF"
+    print("PASS external termination cleanup: SIGTERM/SIGINT/SIGHUP; XDG config without HOME")
+    settings = Path(directory) / "omarchy-keylayers"
+    settings.mkdir(exist_ok=True)
+    config = settings / "config.toml"
+    config.write_text('''version=3
+[[assignments]]
+device="0001:0001"
+[assignments.profile]
+version=3
+name="ESDF"
+layers=[]
+[assignments.profile.mappings]
+f="up"
+[[assignments]]
+device="0002:0002"
+[assignments.profile]
+version=3
+name="--demo"
+layers=[]
+[assignments.profile.mappings]
+f="down"
+''')
+    cli_env = {"PATH": os.defpath, "XDG_CONFIG_HOME": directory}
+    subprocess.run([str(binary), "export", "ESDF", "--demo"], cwd=directory, env=cli_env, check=True)
+    assert tomllib.loads((Path(directory) / "--demo").read_text())["mappings"]["f"] == "up"
+    named_export = Path(directory) / "named.toml"
+    subprocess.run([str(binary), "export", "--demo", str(named_export)], env=cli_env, check=True)
+    assert tomllib.loads(named_export.read_text())["mappings"]["f"] == "down"
+    # Incomplete portable drafts can be imported; cancel at device selection so
+    # this test never depends on a host keyboard or changes an assignment.
+    draft = Path(directory) / "--ascii"
+    draft.write_text('''version=3
+name="Draft"
+[mappings]
+capslock="leftcontrol"
+[[layers]]
+id="symbols"
+name="Symbols"
+hold=""
+[layers.mappings]
+''')
+    before = config.read_bytes()
+    imported = subprocess.run([str(binary), "import", "--ascii"], input="invalid-id\n", cwd=directory,
+                              env=cli_env, text=True, capture_output=True)
+    assert imported.returncode != 0 and "Choose keyboard ID" in imported.stdout, imported.stderr
+    assert config.read_bytes() == before, "Cancelled import changed the draft"
+    unknown = subprocess.run([str(binary), "unknown-command"], env=cli_env, text=True, capture_output=True)
+    assert unknown.returncode != 0 and "Usage:" in unknown.stderr
+    help_result = subprocess.run([str(binary), "--help"], env=cli_env, text=True, capture_output=True)
+    assert help_result.returncode == 0 and "Saving a draft does not activate it" in help_result.stdout
+    print("PASS CLI: flag-like filenames/profile names, incomplete draft import, invalid command failure")

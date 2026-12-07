@@ -21,6 +21,7 @@ const CONFIG: &str = "/etc/keyd";
 const HELPER: &str = "/usr/lib/omarchy-keylayers/helper";
 const LIMIT: u64 = 262_144;
 const WINDOW: u64 = 45;
+const GUI_PROTOCOL: u32 = 1;
 type Files = BTreeMap<String, String>;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -362,10 +363,42 @@ fn restore(p: &Pending, reload: bool) -> Result<()> {
     remove(&state_path("pending.json"))
 }
 
+fn parse_uid(raw: &std::ffi::OsStr, name: &str) -> Result<u32> {
+    let text = raw.to_str().ok_or_else(|| format!("non-UTF8 {name}"))?;
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!("invalid {name}").into());
+    }
+    let uid: u32 = text.parse().map_err(|_| format!("invalid {name}"))?;
+    if uid == u32::MAX {
+        return Err(format!("invalid {name}").into());
+    }
+    Ok(uid)
+}
+
+fn caller_from(
+    sudo_uid: Option<&std::ffi::OsStr>,
+    pkexec_uid: Option<&std::ffi::OsStr>,
+) -> Result<u32> {
+    match (sudo_uid, pkexec_uid) {
+        (None, None) => Ok(0),
+        (Some(sudo), None) => parse_uid(sudo, "SUDO_UID"),
+        (None, Some(pkexec)) => parse_uid(pkexec, "PKEXEC_UID"),
+        (Some(sudo), Some(pkexec)) => {
+            let sudo_uid = parse_uid(sudo, "SUDO_UID")?;
+            let pkexec_uid = parse_uid(pkexec, "PKEXEC_UID")?;
+            if sudo_uid != pkexec_uid {
+                return Err("inconsistent SUDO_UID and PKEXEC_UID".into());
+            }
+            Ok(sudo_uid)
+        }
+    }
+}
+
 fn caller() -> Result<u32> {
-    Ok(std::env::var("SUDO_UID")
-        .unwrap_or_else(|_| "0".into())
-        .parse()?)
+    caller_from(
+        std::env::var_os("SUDO_UID").as_deref(),
+        std::env::var_os("PKEXEC_UID").as_deref(),
+    )
 }
 fn authorize(owner: u32) -> Result<()> {
     let uid = caller()?;
@@ -509,19 +542,24 @@ fn lock() -> Result<File> {
     Ok(file)
 }
 
+fn metadata_probe(args: &[String]) -> Option<String> {
+    match args {
+        [flag] if flag == "--version" => Some(env!("CARGO_PKG_VERSION").to_owned()),
+        [flag] if flag == "--format-version" => Some(FORMAT_VERSION.to_string()),
+        [flag] if flag == "--gui-protocol" => Some(GUI_PROTOCOL.to_string()),
+        _ => None,
+    }
+}
+
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args == ["--version"] {
-        println!("{}", env!("CARGO_PKG_VERSION"));
-        return Ok(());
-    }
-    if args == ["--format-version"] {
-        println!("{FORMAT_VERSION}");
+    if let Some(output) = metadata_probe(&args) {
+        println!("{output}");
         return Ok(());
     }
     // The binary is installed root-owned; it is deliberately not setuid.
     if unsafe { libc::geteuid() } != 0 {
-        return Err("run the installed helper through sudo".into());
+        return Err("run the installed helper through pkexec or sudo".into());
     }
     let op = args
         .first()
@@ -699,5 +737,77 @@ mod tests {
         assert!(valid_token(&"a".repeat(32)));
         assert!(!valid_token("../../pending"));
         assert!(!valid_token(&"f".repeat(33)));
+    }
+    #[test]
+    fn caller_parsing_supports_root_sudo_pkexec_and_rejects_inconsistency() {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+        assert_eq!(caller_from(None, None).unwrap(), 0);
+        assert_eq!(caller_from(Some(OsStr::new("0")), None).unwrap(), 0);
+        assert_eq!(caller_from(None, Some(OsStr::new("0"))).unwrap(), 0);
+        assert_eq!(caller_from(Some(OsStr::new("1000")), None).unwrap(), 1000);
+        assert_eq!(caller_from(None, Some(OsStr::new("1000"))).unwrap(), 1000);
+        assert_eq!(
+            caller_from(Some(OsStr::new("1000")), Some(OsStr::new("1000"))).unwrap(),
+            1000
+        );
+        assert_eq!(
+            caller_from(Some(OsStr::new("0")), Some(OsStr::new("0"))).unwrap(),
+            0
+        );
+
+        assert!(caller_from(Some(OsStr::new("1000")), Some(OsStr::new("1001"))).is_err());
+        assert!(caller_from(Some(OsStr::new("0")), Some(OsStr::new("1000"))).is_err());
+        assert!(caller_from(Some(OsStr::new("1000")), Some(OsStr::new("0"))).is_err());
+
+        for bad in [
+            OsStr::new(""),
+            OsStr::new("-1"),
+            OsStr::new("+1000"),
+            OsStr::new(" 1000"),
+            OsStr::new("1000 "),
+            OsStr::new("abc"),
+            OsStr::new("4294967295"),
+            OsStr::new("4294967296"),
+            OsStr::from_bytes(&[0xff]),
+        ] {
+            assert!(
+                caller_from(Some(bad), None).is_err(),
+                "accepted SUDO_UID={bad:?}"
+            );
+            assert!(
+                caller_from(None, Some(bad)).is_err(),
+                "accepted PKEXEC_UID={bad:?}"
+            );
+            assert!(
+                caller_from(Some(OsStr::new("1000")), Some(bad)).is_err(),
+                "accepted inconsistent PKEXEC_UID={bad:?}"
+            );
+            assert!(
+                caller_from(Some(bad), Some(OsStr::new("1000"))).is_err(),
+                "accepted inconsistent SUDO_UID={bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn metadata_probes_report_expected_versions_without_privilege() {
+        let probe = |args: &[&str]| -> Option<String> {
+            let owned: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
+            metadata_probe(&owned)
+        };
+
+        assert_eq!(
+            probe(&["--version"]).as_deref(),
+            Some(env!("CARGO_PKG_VERSION"))
+        );
+        assert_eq!(
+            probe(&["--format-version"]).as_deref(),
+            Some(FORMAT_VERSION.to_string().as_str())
+        );
+        assert_eq!(probe(&["--gui-protocol"]).as_deref(), Some("1"));
+        assert_eq!(probe(&["apply"]), None);
+        assert_eq!(probe(&["--gui-protocol", "extra"]), None);
+        assert_eq!(probe(&[]), None);
     }
 }

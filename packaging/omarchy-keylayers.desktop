@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Keylayers
-Comment=Configure keyboard navigation layers in a terminal
-Exec=omarchy-launch-tui omarchy-keylayers
+Name=Keyboard Studio
+Comment=Remap keyboard keys and modifiers with optional layers
+Exec=omarchy-keylayers
 Icon=input-keyboard
 Terminal=false
 Categories=Settings;HardwareSettings;

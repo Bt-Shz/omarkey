@@ -4,3 +4,5 @@
 /*.pkg.tar.*
 /.SRCINFO
 __pycache__/
+**/tests/snapshots/**/*.diff.png
+**/tests/snapshots/**/*.new.png

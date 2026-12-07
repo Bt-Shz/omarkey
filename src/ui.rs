@@ -103,6 +103,7 @@ enum Hit {
     Inherit,
     Keep,
     Revert,
+    BackToEditor,
     Layers,
     LayerSettings,
     LayerSelect,
@@ -286,6 +287,11 @@ impl App {
     pub fn show_error(&mut self, text: String) {
         self.message = text.lines().next().unwrap_or("Operation failed").to_owned();
         self.mode = Mode::Error { text, offset: 0 };
+    }
+    fn leave_preview(&mut self) {
+        self.preview = None;
+        self.mode = Mode::Normal;
+        self.message = "Back in the editor. Independent recovery still owns unconfirmed changes; this does not confirm or cancel the test.".into();
     }
     pub fn refresh_devices(&mut self, devices: Vec<Device>) {
         let selected = self.devices.get(self.row).map(|d| d.fingerprint.clone());
@@ -1001,7 +1007,9 @@ impl App {
         if matches!(event, Event::FocusLost | Event::Resize(_, _)) {
             self.feedback.clear();
         }
-        if let Some((_, start)) = &self.preview {
+        if let Some((_, start)) = &self.preview
+            && !matches!(self.mode, Mode::Error { .. })
+        {
             if let Event::Key(k) = event
                 && k.kind == KeyEventKind::Press
             {
@@ -1009,6 +1017,10 @@ impl App {
                     KeyCode::Char('k') => Effect::Confirm,
                     KeyCode::Char('r') => Effect::Revert,
                     KeyCode::Char('q') => Effect::Quit,
+                    KeyCode::Esc => {
+                        self.leave_preview();
+                        Effect::None
+                    }
                     KeyCode::Char('c') if k.modifiers.contains(KeyModifiers::CONTROL) => {
                         Effect::Quit
                     }
@@ -1021,10 +1033,15 @@ impl App {
                     .hits
                     .iter()
                     .find(|(r, _)| r.contains((m.column, m.row).into()))
+                    .copied()
             {
                 return match hit {
                     Hit::Keep => Effect::Confirm,
                     Hit::Revert => Effect::Revert,
+                    Hit::BackToEditor => {
+                        self.leave_preview();
+                        Effect::None
+                    }
                     _ => Effect::None,
                 };
             }
@@ -1520,15 +1537,19 @@ impl App {
             self.focus == 2,
         );
         if header.width >= 50 {
+            let selector_width = header.width.saturating_sub(device_width + 1);
+            let suggested = format!("[ {} · suggested {} ]", layout.label(), self.icon("▾", "v"));
+            let selector = if provenance == "generic approximation"
+                && Line::from(suggested.as_str()).width() <= selector_width as usize
+            {
+                suggested
+            } else {
+                format!("[ {} {} ]", layout.label(), self.icon("▾", "v"))
+            };
             self.button(
                 f,
-                Rect::new(
-                    header.x + device_width + 1,
-                    header.y + 1,
-                    header.width.saturating_sub(device_width + 1),
-                    1,
-                ),
-                &format!("[ {} {} ]", layout.label(), self.icon("▾", "v")),
+                Rect::new(header.x + device_width + 1, header.y + 1, selector_width, 1),
+                &selector,
                 Hit::Layout,
                 false,
             );
@@ -1614,7 +1635,11 @@ impl App {
             self.text(
                 f,
                 Rect::new(nav.x, nav.y + 1, nav.width, 1),
-                "Remap any key or modifier. Layers are optional.",
+                if provenance == "generic approximation" {
+                    "Suggested keyboard shape. Choose Layout if it differs from yours."
+                } else {
+                    "Remap any key or modifier. Layers are optional."
+                },
                 Style::default(),
             );
         }
@@ -1624,15 +1649,14 @@ impl App {
         let max_x = keys.iter().map(|k| k.x + k.w).max().unwrap_or(1);
         let max_y = keys
             .iter()
-            .map(|k| compressed_y(k.y) + k.h)
+            .map(|k| compressed_y(k.y, layout) + k.h)
             .max()
             .unwrap_or(1);
-        let cap_rows = if body.width >= max_x * 6 / 4 && body.height > max_y * 3 / 4 {
-            3
-        } else {
-            1
-        };
-        let unit = if cap_rows == 3 { 6 } else { 4 };
+        let bordered_unit = [6, 5]
+            .into_iter()
+            .find(|unit| body.width >= max_x * unit / 4 && body.height > max_y * 3 / 4);
+        let cap_rows = if bordered_unit.is_some() { 3 } else { 1 };
+        let unit = bordered_unit.unwrap_or(4);
         let keyboard_width = max_x * unit / 4;
         let keyboard_height = max_y * cap_rows / 4;
         let drawn =
@@ -1675,12 +1699,15 @@ impl App {
         );
         if drawn {
             let ox = body.x + (body.width - keyboard_width) / 2;
-            let oy = body.y + 1;
+            let oy = body.y + 1 + body.height.saturating_sub(keyboard_height + 1) / 2;
             for (i, k) in keys.iter().enumerate() {
+                // The five-column tier needs the full span for a three-cell legend
+                // between its borders; wider caps can afford an extra gap.
+                let width = (k.x + k.w) * unit / 4 - k.x * unit / 4;
                 let rect = Rect::new(
                     ox + k.x * unit / 4,
-                    oy + compressed_y(k.y) * cap_rows / 4,
-                    (k.w * unit / 4).saturating_sub(1).max(3),
+                    oy + compressed_y(k.y, layout) * cap_rows / 4,
+                    width.saturating_sub(u16::from(unit != 5)).max(3),
                     (k.h * cap_rows / 4).max(1),
                 )
                 .intersection(body);
@@ -1842,7 +1869,8 @@ impl App {
         );
         if self.preview.is_some() {
             self.draw_preview(f, area);
-        } else {
+        }
+        if self.preview.is_none() || matches!(self.mode, Mode::Error { .. }) {
             self.draw_mode(f, area);
         }
         if self.ascii {
@@ -1997,8 +2025,13 @@ impl App {
             .as_ref()
             .map(|(_, at)| 45u64.saturating_sub(at.elapsed().as_secs()))
             .unwrap_or(0);
+        let timing = if remaining == 0 {
+            "Estimated test time elapsed.\nActual transaction state is unobserved.".to_owned()
+        } else {
+            format!("Independent rollback is due in approximately {remaining} seconds.")
+        };
         let text = format!(
-            "Try the changed keys in another application.\n\nKeep only if everything works as expected.\nAutomatic rollback in approximately {remaining} seconds.\n\nClosing this window keeps rollback armed."
+            "Try the changed keys in another application.\n\nKeep only if everything works as expected.\n{timing}\n\nEscape returns to the editor; rollback remains independently managed."
         );
         f.render_widget(
             Paragraph::new(text).wrap(Wrap { trim: false }).block(
@@ -2008,18 +2041,39 @@ impl App {
             ),
             rect,
         );
+        let half = rect.width.saturating_sub(5) / 2;
         self.button(
             f,
-            Rect::new(rect.x + 2, rect.bottom() - 3, 20, 1),
-            "[ ✓ Keep changes ]",
+            Rect::new(rect.x + 2, rect.bottom() - 3, half, 1),
+            if half >= 20 {
+                "[ ✓ Keep changes ]"
+            } else {
+                "[k Keep]"
+            },
             Hit::Keep,
             true,
         );
         self.button(
             f,
-            Rect::new(rect.x + 24, rect.bottom() - 3, 20, 1),
-            "[ ↶ Revert now ]",
+            Rect::new(rect.x + 3 + half, rect.bottom() - 3, half, 1),
+            if half >= 20 {
+                "[ ↶ Revert now ]"
+            } else {
+                "[r Revert]"
+            },
             Hit::Revert,
+            false,
+        );
+        self.button(
+            f,
+            Rect::new(
+                rect.x + 2,
+                rect.bottom() - 2,
+                22.min(rect.width.saturating_sub(4)),
+                1,
+            ),
+            "[Esc Back to editor]",
+            Hit::BackToEditor,
             false,
         );
     }
@@ -2037,7 +2091,15 @@ impl App {
                 20
             },
         );
-        f.render_widget(Clear, rect);
+        let clear_area = if matches!(
+            self.mode,
+            Mode::Review { .. } | Mode::Error { .. } | Mode::Help
+        ) {
+            area
+        } else {
+            rect
+        };
+        f.render_widget(Clear, clear_area);
         let border = self.border();
         let mut deferred_buttons = Vec::new();
         match &self.mode {
@@ -2356,8 +2418,12 @@ fn centered(area: Rect, width: u16, height: u16) -> Rect {
         h,
     )
 }
-fn compressed_y(y: u16) -> u16 {
-    if y >= 8 { y - 4 } else { y }
+fn compressed_y(y: u16, layout: LayoutKind) -> u16 {
+    if layout != LayoutKind::Ansi60 && y >= 8 {
+        y - 4
+    } else {
+        y
+    }
 }
 fn is_modifier(key: &str) -> bool {
     matches!(
@@ -2421,6 +2487,17 @@ pub fn key_name(key: &str) -> String {
         "kpslash" => "Numpad /",
         "kpasterisk" => "Numpad *",
         "kpdot" => "Numpad .",
+        "kpequal" => "Numpad =",
+        "kp0" => "Numpad 0",
+        "kp1" => "Numpad 1",
+        "kp2" => "Numpad 2",
+        "kp3" => "Numpad 3",
+        "kp4" => "Numpad 4",
+        "kp5" => "Numpad 5",
+        "kp6" => "Numpad 6",
+        "kp7" => "Numpad 7",
+        "kp8" => "Numpad 8",
+        "kp9" => "Numpad 9",
         _ => return key.to_uppercase(),
     }
     .into()
@@ -2487,6 +2564,22 @@ fn cap_name(key: &str, ascii: bool) -> String {
         "delete" => "Del",
         "compose" => "Menu",
         "102nd" => "ISO",
+        "kp0" => "0",
+        "kp1" => "1",
+        "kp2" => "2",
+        "kp3" => "3",
+        "kp4" => "4",
+        "kp5" => "5",
+        "kp6" => "6",
+        "kp7" => "7",
+        "kp8" => "8",
+        "kp9" => "9",
+        "kpplus" => "+",
+        "kpminus" => "-",
+        "kpslash" => "/",
+        "kpasterisk" => "*",
+        "kpdot" => ".",
+        "kpequal" => "=",
         _ => return key_name(key),
     }
     .into()
@@ -2512,6 +2605,15 @@ mod tests {
             true,
             false,
         )
+    }
+    fn real_full_size_app() -> App {
+        let mut devices = crate::devices::demo_devices();
+        devices[0].name = "AT Translated Set 2 keyboard".into();
+        devices[0].fingerprint = "internal/full-size".into();
+        devices[0]
+            .keys
+            .extend([86, 71, 72, 73, 75, 76, 77, 79, 80, 81, 82]);
+        App::new(Config::default(), devices, BTreeMap::new(), false, false)
     }
     fn key(app: &mut App, c: char) -> Effect {
         app.event(Event::Key(KeyEvent::new(
@@ -2586,6 +2688,90 @@ mod tests {
                 assert!(r.right() <= w && r.bottom() <= h);
             }
         }
+    }
+    #[test]
+    fn real_full_size_keyboard_uses_bordered_caps_at_intermediate_width() {
+        let mut app = real_full_size_app();
+        assert_eq!(app.current_layout().0, LayoutKind::IsoFull);
+        for height in [40, 42] {
+            let mut terminal = Terminal::new(TestBackend::new(128, height)).unwrap();
+            terminal.draw(|f| app.draw(f)).unwrap();
+            assert!(!app.list_view);
+            let key_rects: Vec<_> = app
+                .hits
+                .iter()
+                .filter_map(|(r, h)| matches!(h, Hit::Key(_)).then_some(*r))
+                .collect();
+            assert!(key_rects.iter().all(|r| r.height >= 3));
+            assert!(key_rects.iter().all(|r| r.width >= 4));
+            assert!(key_rects.iter().map(|r| r.y).min().unwrap() > 5);
+            let text = terminal
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<String>();
+            assert!(
+                text.contains("suggested")
+                    && text.contains("F10")
+                    && text.contains("F11")
+                    && text.contains("F12")
+            );
+            assert!(text.contains('╭'));
+        }
+    }
+    #[test]
+    fn every_template_preserves_nonoverlapping_visible_key_targets_when_resized() {
+        let mut app = real_full_size_app();
+        for kind in LayoutKind::ALL {
+            app.layout_choices
+                .insert(app.devices[0].fingerprint.clone(), kind.id().into());
+            for (width, height) in [
+                (160, 40),
+                (128, 40),
+                (120, 36),
+                (100, 30),
+                (80, 24),
+                (60, 24),
+                (36, 16),
+            ] {
+                let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+                terminal.draw(|f| app.draw(f)).unwrap();
+                let targets: Vec<_> = app
+                    .hits
+                    .iter()
+                    .filter_map(|(r, hit)| matches!(hit, Hit::Key(_)).then_some(*r))
+                    .collect();
+                for (i, a) in targets.iter().enumerate() {
+                    assert!(
+                        a.right() <= width && a.bottom() <= height,
+                        "{kind:?} at {width}x{height}"
+                    );
+                    for b in &targets[i + 1..] {
+                        assert!(
+                            !a.intersects(*b),
+                            "overlapping targets in {kind:?} at {width}x{height}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn numpad_legends_distinguish_digits_and_operators() {
+        for (code, label) in [
+            ("kp0", "0"),
+            ("kp7", "7"),
+            ("kpplus", "+"),
+            ("kpslash", "/"),
+            ("kpasterisk", "*"),
+            ("kpdot", "."),
+        ] {
+            assert_eq!(cap_compact(code, false), label);
+            assert_ne!(cap_compact(code, false), cap_compact("numlock", false));
+        }
+        assert_eq!(key_name("kp7"), "Numpad 7");
     }
     #[test]
     fn mouse_uses_drawn_key_rectangle() {
@@ -2687,7 +2873,7 @@ mod tests {
         app.preview = Some(("a".repeat(32), Instant::now()));
         let mut terminal = Terminal::new(TestBackend::new(120, 36)).unwrap();
         terminal.draw(|f| app.draw(f)).unwrap();
-        assert_eq!(app.hits.len(), 2);
+        assert_eq!(app.hits.len(), 3);
         let (rect, _) = app
             .hits
             .iter()
@@ -2746,6 +2932,50 @@ mod tests {
         assert!(matches!(app.mode, Mode::Error { .. }));
         app.event(Event::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)));
         assert!(matches!(app.mode, Mode::Error { offset: 1, .. }));
+    }
+    #[test]
+    fn expired_preview_can_return_to_editor_without_claiming_rollback() {
+        let mut app = app();
+        app.preview = Some(("a".repeat(32), Instant::now() - Duration::from_secs(46)));
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| app.draw(f)).unwrap();
+        let text = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<String>();
+        assert!(text.contains("Actual transaction state is unobserved"));
+        assert_eq!(
+            app.event(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))),
+            Effect::None
+        );
+        assert!(app.preview.is_none());
+        assert!(app.message.contains("does not confirm or cancel"));
+        assert_eq!(key(&mut app, 's'), Effect::Save);
+    }
+    #[test]
+    fn preview_error_is_visible_and_closes_before_the_preview() {
+        let mut app = app();
+        app.preview = Some(("a".repeat(32), Instant::now()));
+        app.show_error("Unable to confirm the transaction".into());
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| app.draw(f)).unwrap();
+        let text = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<String>();
+        assert!(text.contains("Unable to confirm"));
+        assert!(!text.contains("KEYBOARD STUDIO"));
+        assert!(app.hits.iter().all(|(_, hit)| matches!(hit, Hit::Cancel)));
+        app.event(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
+        assert!(app.preview.is_some() && matches!(app.mode, Mode::Normal));
+        app.event(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
+        assert!(app.preview.is_none());
     }
     #[test]
     fn mouse_action_cards_and_picker_assign_a_modifier() {

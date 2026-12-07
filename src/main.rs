@@ -30,7 +30,7 @@ fn main() -> Result<()> {
         None => gui::launch(false).map_err(Into::into),
         Some("--demo") if args.len() == 1 => gui::launch(true).map_err(Into::into),
         Some("--help" | "-h") if args.len() == 1 => {
-            println!("Keyboard Studio — native keyboard remapping\n\nUsage: omarchy-keylayers [COMMAND]\n\n  (no command)              Open the graphical editor\n  --demo                    Explore an isolated demo; cannot apply\n  doctor                    Inspect configuration conflicts\n  status                    Show keyd service status\n  disable                   Remove this tool's active mappings\n  export <name> <file>       Export a portable profile\n  import <file>             Import a profile as a draft\n\nSelect a key in the Keyboard tab, choose what it sends, then Review & apply.\nSaving a draft does not activate it. Layers are optional.");
+            println!("Keyboard Studio — native keyboard remapping\n\nUsage: omarchy-keylayers [COMMAND]\n\n  (no command)              Open the graphical editor\n  --demo                    Explore an isolated demo; cannot apply\n  doctor                    Inspect configuration conflicts\n  status                    Show keyd service status\n  disable                   Remove this tool's active mappings\n  export <name> <file>       Export a portable profile\n  import <file>             Import a profile as a draft\n\nSelect a key in the Keyboard tab, choose what it sends, then Review changes.\nSaving a draft does not activate it. Layers are optional.");
             Ok(())
         }
         Some("--version") if args.len() == 1 => {

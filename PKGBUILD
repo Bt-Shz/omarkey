@@ -32,5 +32,6 @@ package() {
   install -Dm644 packaging/keyd-recovery.conf "$pkgdir/usr/lib/systemd/system/keyd.service.d/50-keylayers-recovery.conf"
   install -Dm644 packaging/omarchy-keylayers.desktop "$pkgdir/usr/share/applications/omarchy-keylayers.desktop"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 assets/fonts/OFL.txt "$pkgdir/usr/share/licenses/$pkgname/Inter-OFL.txt"
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
 }

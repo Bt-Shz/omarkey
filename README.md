@@ -6,19 +6,19 @@ Initial target: Omarchy 4.5.0, Linux/systemd, `keyd` 2.6.0 or newer, Wayland or 
 
 ## Native GUI editor
 
-- Four top-level tabs: **Keyboard**, **Layers**, **Devices**, and **Help**.
-- Clickable physical keycaps with a right-hand assignment inspector.
+- Four focused tabs: **Keyboard**, **Layers**, **Devices**, and **Test**. Help, appearance, draft saving, and undo live in **More options** (`⋯`).
+- Clickable physical keycaps open a searchable assignment dialog. Inter typography, outlined icons, pill navigation, and light/dark appearances keep the workspace uncluttered.
 - Ordinary key and modifier reassignment (**Normal** remapping) is primary; no layer is needed.
 - Optional named momentary hold layers on any safe key, with **ESDF**, **Vim** (HJKL), and **WASD** presets.
 - Searchable output picker, **Undo**, and **Restore** actions for draft edits.
-- Separate **Save draft** and **Review & apply** workflows with a 45-second test and independent rollback.
+- Separate **Save draft** and **Review changes** workflows with a 45-second test and independent rollback.
 - Logical key tester showing post-remap input received by the window (not device-specific raw input).
 - Approximate ANSI/ISO geometry suggestions and per-device layout preferences (`ANSI TKL`, `ISO TKL`, `ANSI full-size`, `ISO full-size`, `ANSI 60%`).
 - Physical key mappings independent of the active typing language, plus conservative conflict diagnostics and versioned TOML import/export.
 
 The **ESDF** preset consumes **Right Alt** while held (`F → Right`, `D → Down`, `S → Left`, `E → Up`, `G → Home`, `H → End`). Right Alt no longer acts as Alt/AltGr or dictation on the assigned keyboard. There is no tap/hold timeout (ordinary key-repeat delay is configured by the compositor), and Shift/Ctrl combine with navigation keys.
 
-Start in the **Keyboard** tab: select a physical keycap, use the right-hand inspector to search and pick the key or modifier it should send, or **Restore** it to remove that override. Physical legends stay primary on keycaps while the inspector shows what the selected key currently sends. **Layers** is optional for bindings that apply only while another key is held.
+Start in **Keyboard**: click a physical keycap and pick what it sends in the dialog. Existing remaps appear below the diagram; their pencil and trash icons edit or restore individual keys. **Layers** has its own overview, editor, and settings dialog. **Devices** contains layout and connection details. **Test** visualizes input without editing mappings.
 
 The editor excludes arbitrary commands, macros, application-specific mappings, tap/hold behavior, chord outputs, and wildcard device assignment. **Escape**, **Enter**, and **Backspace** remain protected source keys for recovery. Unmapped normal keys keep their original behavior. Identical keyboards can share a `keyd` ID; review every affected device before applying.
 
@@ -60,25 +60,26 @@ cargo run --bin omarchy-keylayers
 
 1. Stay in the **Keyboard** tab with normal remapping active (no layer needed).
 2. Click **Caps Lock** in the keyboard diagram.
-3. In the right-hand assignment inspector, search the output list (for example, type `leftcontrol` or `ctrl`) and select **Left Ctrl**. Small windows open this inspector in a dialog; click **Done** when finished. Modifier outputs are sided (`Left`/`Right` Ctrl, Shift, Alt, and Meta/Super are distinct).
-4. Use **Undo** to revert a recent draft change or **Restore** to clear an override on the selected key. Your actual keyboard does not change until you apply.
+3. In the assignment dialog, search `ctrl` and select **Left Ctrl**. The dialog closes after a successful assignment. Modifier outputs are sided (`Left`/`Right` Ctrl, Shift, Alt, and Meta/Super are distinct).
+4. Press **Ctrl+Z** or choose **More options → Undo** to reverse an edit. The trash icon beside a remap restores its original behavior. Your actual keyboard does not change until you apply.
 
 For an ordinary key remap (such as making `F` send `Up`), select **F** and pick **Up** from the searchable outputs.
 
 ### Save, test, and keep a remap
 
-- **Save draft** writes your local draft (`config.toml`) for later without changing active system mappings.
+- **More options → Save draft** (or **Ctrl+S**) writes your local draft (`config.toml`) without changing active system mappings.
 - To activate changes on your keyboard:
-  1. Click **Review & apply**, resolve any listed conflicts, and check the proposed changes and every affected device ID (identical units can share one ID).
+  1. Click **Review changes**, resolve any listed conflicts, and check the proposed changes and every affected device ID (identical units can share one ID). Expand **Configuration details** to inspect generated files.
   2. Start the 45-second test and approve the graphical Polkit (`pkexec`) authentication prompt. An independent systemd rollback worker is armed before `keyd` configuration files are written.
   3. Test the changed keys or modifiers in another window. The confirmation dialog stays open in the editor.
   4. Return to the editor and click **Keep changes** before the test expires, or **Revert now**. The countdown is an estimate; the helper owns the deadline. **Refresh status** performs an explicit authenticated check; the editor never opens recurring authentication prompts. Unconfirmed changes are scheduled for independent rollback, including if the GUI closes.
 
 ### Optional layers and disabling mappings
 
-- To add a hold layer, open the **Layers** tab, create a layer (or load the **ESDF**, **Vim**, or **WASD** preset), and assign a safe hold key and layer bindings.
+- In **Layers**, click **Add layer**, then create a custom layer or select an **ESDF**, **Vim**, or **WASD** preset. Its editor stays in Layers. Use the gear icon to rename it or choose a safe hold key; click its diagram to assign layer mappings.
 - A layer's hold key is consumed while held (with no automatic tap action) and cannot also have a normal remap.
-- To remove all active mappings owned by this tool, use **Help → Disable active mappings** or run from a working terminal:
+- To observe input, open **Test → Start testing**; Escape stops the test. It reports input received by this window after system remapping, rather than simulating drafts.
+- To remove all active mappings owned by this tool, use **More options → Help & recovery → Disable active mappings** or run from a working terminal:
 
 ```bash
 omarchy-keylayers disable
@@ -194,7 +195,7 @@ python scripts/integration.py --require
 ```
 
 - `scripts/check.sh` runs formatting (`cargo fmt --all -- --check`), `cargo test --locked` (including `egui_kittest` headless UI tests), Clippy (`-D warnings`), a release build, and `omarchy plugin validate .`.
-- `gui::tests` exercises GUI interactions without a display. The ignored `render_for_review` test uses a GPU or Mesa software renderer to write dark/light, full-size, small-window, and 150% zoom PNGs under `target/gui-review/` for visual inspection.
+- `gui::tests` exercises GUI interactions without a display. The ignored `render_for_review` test uses a GPU or Mesa software renderer to write dark/light, full-size, small-window, dialog, and 150% zoom PNGs under `target/gui-review-agora/` for visual inspection.
 - `scripts/integration.py --require` runs 32 namespace-isolated helper backend tests inside an unprivileged user/mount namespace and chroot with keyd/systemd boundaries mocked (`--require` turns missing namespace support into a failure instead of a skip). If `target/keyd-fixture/usr/bin/keyd` is present, it also checks generated configs against the real `keyd` parser, and the optional pinned `keyd` 2.6.0 engine fixture (`--prepare-keyd-engine HelperIntegration.test_multilayer_engine_events`) tests multilayer precedence, fallthrough, and modifier inheritance in memory without accessing host devices.
 - `scripts/cli_smoke.py` checks headless CLI exports, overwrite protection, canceled imports, flag-like filenames, XDG paths, usage, and plugin version errors. Terminal smoke and preview scripts have been removed.
 

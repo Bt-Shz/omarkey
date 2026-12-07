@@ -1,10 +1,14 @@
 mod backend;
+mod device_views;
+mod icons;
 mod keyboard_canvas;
 mod keys;
+mod layer_views;
 mod modals;
 mod theme;
 #[cfg(test)]
 mod visual_tests;
+mod workspace_views;
 
 use crate::{
     devices::{self, Device},
@@ -25,8 +29,8 @@ use modals::{
     show_review_modal, show_unsaved_close_modal,
 };
 use omarchy_keylayers::{
-    Assignment, Config, FORMAT_VERSION, Layer, Profile, presets, valid_device, valid_hold,
-    valid_key, valid_source,
+    Assignment, Config, FORMAT_VERSION, Layer, Profile, presets, valid_hold, valid_key,
+    valid_source,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -55,6 +59,7 @@ pub enum Tab {
     Keyboard,
     Layers,
     Devices,
+    Test,
     Help,
 }
 
@@ -129,6 +134,7 @@ pub struct KeylayersApp {
     rename_layer_input: String,
     rename_layer_for_id: Option<String>,
     hold_search: String,
+    layer_view: layer_views::LayerViewState,
 
     // Device tab state
     manual_device_id: String,
@@ -175,7 +181,7 @@ impl KeylayersApp {
         backend: Arc<dyn Backend>,
     ) -> Self {
         install_theme_and_styles(&cc.egui_ctx);
-        let theme = AppTheme::Dark;
+        let theme = AppTheme::Light;
         cc.egui_ctx.set_theme(theme.to_egui());
 
         let (worker_tx, worker_rx) = mpsc::channel();
@@ -210,6 +216,7 @@ impl KeylayersApp {
             rename_layer_input: String::new(),
             rename_layer_for_id: None,
             hold_search: String::new(),
+            layer_view: layer_views::LayerViewState::default(),
             manual_device_id: String::new(),
             manual_device_error: None,
             tester_active: false,
@@ -1406,7 +1413,7 @@ impl KeylayersApp {
         if !self.tester_active {
             return;
         }
-        if self.tab != Tab::Keyboard
+        if self.tab != Tab::Test
             || self.review_modal.is_some()
             || self.pending_preview.is_some()
             || self.confirm_close_open
@@ -1488,399 +1495,6 @@ impl KeylayersApp {
 
     // ---- UI rendering ----
 
-    fn draw_top_bar(&mut self, ui: &mut Ui) {
-        let locked = self.is_locked();
-        let demo = self.demo;
-        let can_save = !locked && self.dirty();
-        let can_undo = !locked && !self.undo_stack.is_empty();
-        let wide_bar = ui.available_width() >= 1020.0;
-        let tiny_bar = ui.available_width() < 720.0;
-        let current_theme = if ui.visuals().dark_mode {
-            AppTheme::Dark
-        } else {
-            AppTheme::Light
-        };
-        let layer_count = self
-            .current_assignment()
-            .map(|a| a.profile.layers.len())
-            .unwrap_or(0);
-        let layers_label = if layer_count > 0 {
-            format!("Layers ({layer_count})")
-        } else {
-            "Layers".into()
-        };
-
-        let mut next_tab = self.tab;
-        let mut clicked_review = false;
-        let mut clicked_save = false;
-        let mut clicked_undo = false;
-        let mut clicked_theme = None;
-
-        let draw_brand = |ui: &mut Ui| {
-            ui.label(RichText::new("Keyboard Studio").heading().strong());
-            if demo {
-                ui.label(
-                    RichText::new("[DEMO]")
-                        .strong()
-                        .color(ui.visuals().warn_fg_color),
-                )
-                .on_hover_text("Demo mode: isolated directory; system changes are disabled.");
-            }
-        };
-
-        let mut draw_tabs = |ui: &mut Ui| {
-            ui.selectable_value(&mut next_tab, Tab::Keyboard, "Keyboard");
-            ui.selectable_value(&mut next_tab, Tab::Layers, layers_label.clone());
-            ui.selectable_value(&mut next_tab, Tab::Devices, "Devices");
-            ui.selectable_value(&mut next_tab, Tab::Help, "Help");
-        };
-
-        let mut draw_actions = |ui: &mut Ui| {
-            let review_btn = ui.add_enabled(!locked, primary_button(ui, "Review & apply"));
-            if locked {
-                review_btn.on_disabled_hover_text(
-                    "Wait for the active operation or confirmation to finish.",
-                );
-            } else if review_btn.clicked() {
-                clicked_review = true;
-            }
-
-            let save_btn = ui.add_enabled(
-                can_save,
-                egui::Button::new("Save draft")
-                    .shortcut_text(ui.ctx().format_shortcut(&SAVE_SHORTCUT)),
-            );
-            if can_save && save_btn.clicked() {
-                clicked_save = true;
-            } else if !can_save {
-                let reason = if locked {
-                    "Editor locked while an operation or test is pending."
-                } else {
-                    "No unsaved draft changes."
-                };
-                save_btn.on_disabled_hover_text(reason);
-            }
-
-            let undo_btn = ui.add_enabled(
-                can_undo,
-                egui::Button::new("Undo").shortcut_text(ui.ctx().format_shortcut(&UNDO_SHORTCUT)),
-            );
-            if can_undo && undo_btn.clicked() {
-                clicked_undo = true;
-            } else if !can_undo {
-                undo_btn.on_disabled_hover_text("Nothing to undo.");
-            }
-
-            let next_theme = current_theme.toggle();
-            if ui
-                .button(format!("Theme: {}", current_theme.label()))
-                .on_hover_text(format!("Switch to {} theme", next_theme.label()))
-                .clicked()
-            {
-                clicked_theme = Some(next_theme);
-            }
-        };
-
-        if tiny_bar {
-            ui.horizontal_wrapped(draw_brand);
-            ui.horizontal_wrapped(|ui| draw_tabs(ui));
-            ui.horizontal_wrapped(|ui| draw_actions(ui));
-        } else if wide_bar {
-            egui::Sides::new().show(
-                ui,
-                |ui| {
-                    draw_brand(ui);
-                    ui.separator();
-                    draw_tabs(ui);
-                },
-                |ui| {
-                    draw_actions(ui);
-                },
-            );
-        } else {
-            egui::Sides::new().show(
-                ui,
-                |ui| {
-                    draw_brand(ui);
-                },
-                |ui| {
-                    draw_actions(ui);
-                },
-            );
-            ui.add_space(2.0);
-            ui.horizontal_wrapped(|ui| {
-                draw_tabs(ui);
-            });
-        }
-
-        self.tab = next_tab;
-        if clicked_review {
-            self.trigger_review(ui.ctx());
-        }
-        if clicked_save {
-            self.trigger_save(ui.ctx(), false);
-        }
-        if clicked_undo {
-            self.undo();
-        }
-        if let Some(theme) = clicked_theme {
-            self.theme = theme;
-            ui.ctx().set_theme(self.theme.to_egui());
-        }
-    }
-
-    fn draw_bottom_bar(&mut self, ui: &mut Ui) {
-        ui.horizontal_wrapped(|ui| {
-            if let Some(task) = &self.active_task {
-                ui.spinner();
-                ui.label(RichText::new(task.kind.label()).strong());
-            } else if self.dirty() {
-                ui.label(
-                    RichText::new("Unsaved draft")
-                        .strong()
-                        .color(ui.visuals().warn_fg_color),
-                );
-            } else {
-                ui.label(RichText::new("Draft saved").weak());
-            }
-
-            ui.separator();
-
-            let msg_color = if self.status_is_error {
-                ui.visuals().error_fg_color
-            } else {
-                ui.visuals().text_color()
-            };
-            ui.label(RichText::new(&self.status_message).color(msg_color));
-        });
-    }
-
-    fn draw_keyboard_tab(&mut self, ui: &mut Ui) {
-        let device = self.selected_device();
-        let devices_list = self.devices_view();
-        let (layout, layout_source) =
-            effective_layout(device.as_ref(), &self.preferences, self.demo);
-
-        // Context bar: Device picker, Layout selector, Layer target, Key tester
-        ui.horizontal_wrapped(|ui| {
-            let dev_lbl = ui.label("Device:");
-            let selected_device_label = device
-                .as_ref()
-                .map(|d| format!("{} ({})", d.name, d.id))
-                .unwrap_or_else(|| "No keyboard detected".into());
-            egui::ComboBox::from_id_salt("kbd_device_picker")
-                .selected_text(selected_device_label)
-                .width(240.0)
-                .show_ui(ui, |ui| {
-                    for d in &devices_list {
-                        let text = if d.connected {
-                            format!("{} ({})", d.name, d.id)
-                        } else {
-                            format!("{} ({}) [disconnected]", d.name, d.id)
-                        };
-                        let is_sel = self.selected_device_fingerprint.as_ref() == Some(&d.fingerprint);
-                        if ui.selectable_label(is_sel, text).clicked() {
-                            self.select_device(d);
-                        }
-                    }
-                })
-                .response
-                .labelled_by(dev_lbl.id);
-
-            ui.separator();
-
-            let dia_lbl = ui.label("Diagram:");
-            let mut chosen_layout = None;
-            egui::ComboBox::from_id_salt("kbd_layout_picker")
-                .selected_text(layout.label())
-                .show_ui(ui, |ui| {
-                    for &kind in LayoutKind::all() {
-                        if ui.selectable_label(kind == layout, kind.label()).clicked() {
-                            chosen_layout = Some(kind);
-                        }
-                    }
-                })
-                .response
-                .labelled_by(dia_lbl.id);
-            if let (Some(kind), Some(d)) = (chosen_layout, device.as_ref()) {
-                self.set_layout_preference(ui.ctx(), &d.fingerprint, kind);
-            }
-            ui.label(RichText::new(format!("({})", layout_source.label())).small().weak())
-                .on_hover_text("Hardware capabilities cannot prove exact physical geometry; choose the matching diagram manually if needed.");
-
-            ui.separator();
-
-            let tester_label = if self.tester_active {
-                "Stop key tester"
-            } else {
-                "Test logical input"
-            };
-            if ui.selectable_label(self.tester_active, tester_label).clicked() {
-                self.tester_active = !self.tester_active;
-                self.live_keys.clear();
-                self.last_tested_key = None;
-            }
-        });
-
-        // Target layer selector strip (editor view only — never activates live mappings)
-        ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Editing:").strong());
-            if ui
-                .selectable_label(self.active_layer == 0, "Normal keys")
-                .clicked()
-            {
-                self.active_layer = 0;
-            }
-            let layers_meta: Vec<(usize, String, String)> = self
-                .current_assignment()
-                .map(|a| {
-                    a.profile
-                        .layers
-                        .iter()
-                        .enumerate()
-                        .map(|(i, l)| (i + 1, l.name.clone(), l.hold.clone()))
-                        .collect()
-                })
-                .unwrap_or_default();
-            for (idx, name, hold) in layers_meta {
-                let chip = if hold.is_empty() {
-                    format!("{name} (no hold key)")
-                } else {
-                    format!("{name} (Hold: {})", key_name(&hold))
-                };
-                if ui
-                    .selectable_label(self.active_layer == idx, chip)
-                    .clicked()
-                {
-                    self.active_layer = idx;
-                }
-            }
-            if self.active_layer > 0 {
-                ui.label(
-                    RichText::new("Draft layer view only — unmapped keys inherit Normal keys")
-                        .small()
-                        .weak(),
-                );
-            }
-        });
-
-        // Optional Key Tester banner
-        if self.tester_active {
-            ui.add_space(4.0);
-            ui.group(|ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Key tester active").strong());
-                    ui.label(
-                        RichText::new(
-                            "Shows logical keys delivered to this focused window (post-remap). Does not detect physical keyboard identity or simulate unsaved drafts. Press Esc to stop.",
-                        )
-                        .small(),
-                    );
-                });
-                if !self.tester_focused {
-                    ui.label(
-                        RichText::new("Window unfocused — click inside this window to observe keys.")
-                            .color(ui.visuals().warn_fg_color),
-                    );
-                } else {
-                    let held = if self.live_keys.is_empty() {
-                        "none".to_string()
-                    } else {
-                        self.live_keys
-                            .iter()
-                            .map(|k| key_name(k))
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    };
-                    let last = self
-                        .last_tested_key
-                        .as_deref()
-                        .map(key_name)
-                        .unwrap_or_else(|| "waiting for key press...".into());
-                    ui.label(format!("Held: {held}   |   Last logical key: {last}"));
-                }
-            });
-        }
-
-        // Identical keyboard ID notice
-        if let Some(d) = device.as_ref() {
-            let same_id = self
-                .connected_devices
-                .iter()
-                .filter(|other| other.id == d.id)
-                .count();
-            if same_id > 1 {
-                ui.label(
-                    RichText::new(format!(
-                        "Note: {same_id} connected keyboards share ID {}. Remaps to this ID affect all matching keyboards.",
-                        d.id
-                    ))
-                    .small()
-                    .color(ui.visuals().warn_fg_color),
-                );
-            } else if !d.connected {
-                ui.label(
-                    RichText::new(
-                        "Disconnected draft keyboard: edits remain editable, but reconnect or remove this assignment before applying.",
-                    )
-                    .small()
-                    .color(ui.visuals().warn_fg_color),
-                );
-            }
-        }
-
-        ui.add_space(6.0);
-
-        let avail_w = ui.available_width();
-        let wide = avail_w >= 1020.0;
-
-        if wide {
-            let inspector_w = 328.0;
-            let canvas_w = (avail_w - inspector_w - 16.0).max(400.0);
-            ui.horizontal_top(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(canvas_w, ui.available_height()),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        ScrollArea::vertical()
-                            .id_salt("kbd_canvas_vscroll_wide")
-                            .show(ui, |ui| {
-                                self.draw_keyboard_canvas_section(ui, layout);
-                            });
-                    },
-                );
-
-                ui.separator();
-
-                ui.allocate_ui_with_layout(
-                    egui::vec2(inspector_w, ui.available_height()),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        self.draw_assignment_inspector(ui, true);
-                    },
-                );
-            });
-        } else {
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Click a key to change what it sends.");
-                if ui
-                    .button(format!("Change {}", key_name(&self.selected_key)))
-                    .clicked()
-                {
-                    self.assignment_popup_open = true;
-                }
-            });
-            ScrollArea::vertical()
-                .id_salt("kbd_narrow_stack_scroll")
-                .show(ui, |ui| {
-                    if self.draw_keyboard_canvas_section(ui, layout) && !self.tester_active {
-                        self.assignment_popup_open = true;
-                    }
-                });
-        }
-    }
-
     fn draw_keyboard_canvas_section(&mut self, ui: &mut Ui, layout: LayoutKind) -> bool {
         let profile = self.selected_device_id.as_ref().and_then(|id| {
             self.config
@@ -1902,839 +1516,42 @@ impl KeylayersApp {
         )
     }
 
-    fn draw_assignment_inspector(&mut self, ui: &mut Ui, independent_scroll: bool) {
-        let locked = self.is_locked();
-        let source = self.selected_key.clone();
-        let protected = !valid_source(&source);
-
-        let holding_layer = self.current_assignment().and_then(|a| {
-            a.profile
-                .layers
-                .iter()
-                .find(|l| l.hold == source)
-                .map(|l| l.name.clone())
-        });
-
-        let active_layer_idx = self.active_layer;
-        let current_mapping = if active_layer_idx == 0 {
-            self.current_assignment()
-                .and_then(|a| a.profile.mappings.get(&source).cloned())
-        } else {
-            self.current_assignment()
-                .and_then(|a| a.profile.layers.get(active_layer_idx - 1))
-                .and_then(|l| l.mappings.get(&source).cloned())
-        };
-        let inherited_normal = if active_layer_idx > 0 && current_mapping.is_none() {
-            self.current_assignment()
-                .and_then(|a| a.profile.mappings.get(&source).cloned())
-        } else {
-            None
-        };
-
-        ui.group(|ui| {
-            ui.set_min_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(key_name(&source)).heading().strong());
-                ui.label(RichText::new(format!("({source})")).monospace().weak());
-            });
-
-            if protected {
-                ui.label(
-                    RichText::new("Protected recovery key (Escape / Enter / Backspace)")
-                        .color(ui.visuals().warn_fg_color)
-                        .strong(),
-                );
-                ui.label(
-                    "Reserved so keyd's emergency recovery sequence (Backspace + Escape + Enter) always works. Select another key to remap.",
-                );
-            } else if let Some(layer_name) = &holding_layer {
-                ui.label(
-                    RichText::new(format!("Holds layer \"{layer_name}\""))
-                        .color(ui.visuals().hyperlink_color)
-                        .strong(),
-                );
-                ui.label("While held, this key activates that layer instead of its ordinary key. Change its hold key in the Layers tab to remap it normally.");
-            } else if let Some(out) = &current_mapping {
-                ui.label(
-                    RichText::new(format!("{} -> {}", key_name(&source), key_name(out)))
-                        .strong(),
-                );
-                let scope_note = if active_layer_idx == 0 {
-                    "Remapped in Normal keys (active whenever no overriding layer is held)."
-                } else {
-                    "Remapped inside this layer while its hold key is pressed."
-                };
-                ui.label(RichText::new(scope_note).small().weak());
-            } else if let Some(norm) = &inherited_normal {
-                ui.label(
-                    RichText::new(format!(
-                        "{} -> Inherits {} (from Normal keys)",
-                        key_name(&source),
-                        key_name(norm)
-                    ))
-                    .strong(),
-                );
-            } else {
-                ui.label(format!(
-                    "{} -> Original ({})",
-                    key_name(&source),
-                    key_name(&source)
-                ));
-            }
-
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                let restore_label = if active_layer_idx == 0 {
-                    "Restore original"
-                } else {
-                    "Inherit normal key"
-                };
-                let can_restore = !locked && !protected && current_mapping.is_some();
-                let restore_btn = ui.add_enabled(can_restore, egui::Button::new(restore_label));
-                if can_restore && restore_btn.clicked() {
-                    self.restore_selected_key();
-                } else if !can_restore {
-                    restore_btn.on_disabled_hover_text("No override on this key in the current view.");
-                }
-
-                if active_layer_idx == 0
-                    && !protected
-                    && holding_layer.is_none()
-                    && current_mapping.is_none()
-                    && valid_hold(&source)
-                    && ui
-                        .add_enabled(!locked, egui::Button::new("Use as layer hold..."))
-                        .clicked()
-                {
-                    self.new_layer_hold = source.clone();
-                    self.tab = Tab::Layers;
-                }
-            });
-        });
-
-        ui.add_space(6.0);
-
-        let can_edit_output =
-            !locked && !protected && holding_layer.is_none() && self.selected_device_id.is_some();
-
-        ui.label(RichText::new("Assign output key or modifier").strong());
-        ui.horizontal(|ui| {
-            ui.add_enabled(
-                can_edit_output,
-                egui::TextEdit::singleline(&mut self.output_search)
-                    .hint_text("Search keys or modifiers...")
-                    .desired_width(ui.available_width() - 62.0),
-            );
-            if ui
-                .add_enabled(!self.output_search.is_empty(), egui::Button::new("Clear"))
-                .clicked()
-            {
-                self.output_search.clear();
-            }
-        });
-
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-            for cat in KeyCategory::ALL {
-                if ui
-                    .selectable_label(self.output_category == cat, cat.label())
-                    .clicked()
-                {
-                    self.output_category = cat;
-                }
-            }
-        });
-
-        ui.add_space(4.0);
-
-        let query = self.output_search.trim().to_ascii_lowercase();
-        let filtered: Vec<KeyChoice> = self
-            .all_outputs
-            .iter()
-            .filter(|c| {
-                self.output_category == KeyCategory::All || c.category == self.output_category
-            })
-            .filter(|c| {
-                query.is_empty()
-                    || c.name.to_ascii_lowercase().contains(&query)
-                    || c.code.contains(&query)
-                    || (c.is_modifier && "modifier".contains(&query))
-            })
-            .cloned()
-            .collect();
-
-        let mut chosen_output: Option<String> = None;
-        let mut list_ui = |ui: &mut Ui| {
-            if filtered.is_empty() {
-                ui.label(RichText::new("No matching keys.").weak());
-                return;
-            }
-            for choice in &filtered {
-                let is_current = current_mapping.as_deref() == Some(choice.code.as_str());
-                let tag = if choice.is_modifier {
-                    " [Modifier]"
-                } else {
-                    ""
-                };
-                let label = format!("{}{} ({})", choice.name, tag, choice.code);
-                let btn =
-                    ui.add_enabled(can_edit_output, egui::Button::selectable(is_current, label));
-                if can_edit_output && btn.clicked() {
-                    chosen_output = Some(choice.code.clone());
-                }
-            }
-        };
-
-        if independent_scroll {
-            ScrollArea::vertical()
-                .id_salt("inspector_output_scroll")
-                .max_height(ui.available_height().max(180.0))
-                .show(ui, |ui| list_ui(ui));
-        } else {
-            list_ui(ui);
-        }
-
-        if let Some(out) = chosen_output {
-            self.assign_selected_key_output(&out);
-        }
-    }
-
-    fn draw_layers_tab(&mut self, ui: &mut Ui) {
-        let locked = self.is_locked();
-        let Some(device) = self.selected_device() else {
-            ui.label("No keyboard selected. Open the Devices tab to select or add one.");
-            return;
-        };
-
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(format!("Optional layers for {}", device.name)).heading());
-            ui.label(RichText::new(format!("({})", device.id)).monospace().weak());
-        });
-        ui.label(
-            RichText::new(
-                "Layers are optional. Holding a layer's trigger key activates its overrides and consumes that key's normal behavior while held.",
-            )
-            .weak(),
-        );
-        ui.add_space(6.0);
-
-        // Add layer + optional presets card
-        ui.group(|ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("New layer:").strong());
-                ui.add_enabled(
-                    !locked,
-                    egui::TextEdit::singleline(&mut self.new_layer_name)
-                        .hint_text("Layer name (e.g. Navigation)")
-                        .desired_width(200.0),
-                );
-
-                let hold_lbl = ui.label("Hold key:");
-                let hold_label = if self.new_layer_hold.is_empty() {
-                    "(Pick later)".to_string()
-                } else {
-                    key_name(&self.new_layer_hold)
-                };
-                egui::ComboBox::from_id_salt("new_layer_hold_combo")
-                    .selected_text(hold_label)
-                    .show_ui(ui, |ui| {
-                        if ui
-                            .selectable_label(self.new_layer_hold.is_empty(), "(Pick later)")
-                            .clicked()
-                        {
-                            self.new_layer_hold.clear();
-                        }
-                        for c in &self.hold_choices {
-                            if self.new_layer_hold_conflict(&c.code).is_none()
-                                && ui
-                                    .selectable_label(
-                                        self.new_layer_hold == c.code,
-                                        format!("{} ({})", c.name, c.code),
-                                    )
-                                    .clicked()
-                            {
-                                self.new_layer_hold = c.code.clone();
-                            }
-                        }
-                    })
-                    .response
-                    .labelled_by(hold_lbl.id);
-
-                if ui
-                    .add_enabled(!locked, egui::Button::new("Add layer"))
-                    .clicked()
-                {
-                    let name = self.new_layer_name.clone();
-                    let hold = self.new_layer_hold.clone();
-                    self.add_empty_layer(name, hold);
-                }
-            });
-
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Add preset as optional layer:").strong());
-                for (idx, preset) in presets().into_iter().enumerate() {
-                    if ui
-                        .add_enabled(
-                            !locked,
-                            egui::Button::new(format!("+ {} preset", preset.name)),
-                        )
-                        .clicked()
-                    {
-                        self.add_preset_as_layer(idx);
-                    }
-                }
-            });
-        });
-
-        ui.add_space(8.0);
-
-        let layers: Vec<Layer> = self
-            .current_assignment()
-            .map(|a| a.profile.layers.clone())
-            .unwrap_or_default();
-
-        if layers.is_empty() {
-            ui.group(|ui| {
-                ui.label(RichText::new("No optional layers on this keyboard yet.").strong());
-                ui.label("Normal remaps work directly in the Keyboard tab without any layers. Add an empty layer or preset above if you want momentary hold-layer bindings.");
-            });
-            return;
-        }
-
-        let selected_layer_idx = self
-            .active_layer
-            .saturating_sub(1)
-            .min(layers.len().saturating_sub(1));
-
-        let avail_w = ui.available_width();
-        let wide = avail_w >= 980.0;
-
-        let mut select_layer_idx: Option<usize> = None;
-        let mut delete_layer_idx: Option<usize> = None;
-
-        if wide {
-            ui.horizontal_top(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(300.0, ui.available_height()),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        ScrollArea::vertical()
-                            .id_salt("layers_list_scroll")
-                            .show(ui, |ui| {
-                                for (idx, layer) in layers.iter().enumerate() {
-                                    ui.push_id(&layer.id, |ui| {
-                                        let is_sel =
-                                            idx == selected_layer_idx && self.active_layer > 0;
-                                        ui.group(|ui| {
-                                            ui.set_min_width(ui.available_width());
-                                            if ui
-                                                .selectable_label(
-                                                    is_sel,
-                                                    RichText::new(&layer.name).strong(),
-                                                )
-                                                .clicked()
-                                            {
-                                                select_layer_idx = Some(idx);
-                                            }
-                                            let hold_text = if layer.hold.is_empty() {
-                                                RichText::new("Hold key: unassigned")
-                                                    .color(ui.visuals().warn_fg_color)
-                                            } else {
-                                                RichText::new(format!(
-                                                    "Hold: {}",
-                                                    key_name(&layer.hold)
-                                                ))
-                                            };
-                                            ui.label(hold_text);
-                                            ui.label(
-                                                RichText::new(format!(
-                                                    "{} mapping(s) · id: {}",
-                                                    layer.mappings.len(),
-                                                    layer.id
-                                                ))
-                                                .small()
-                                                .weak(),
-                                            );
-                                            ui.horizontal(|ui| {
-                                                if ui.button("Edit keys").clicked() {
-                                                    self.active_layer = idx + 1;
-                                                    self.tab = Tab::Keyboard;
-                                                }
-                                                if ui
-                                                    .add_enabled(
-                                                        !locked,
-                                                        egui::Button::new("Delete layer"),
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    delete_layer_idx = Some(idx);
-                                                }
-                                            });
-                                        });
-                                    });
-                                }
-                            });
-                    },
-                );
-
-                ui.separator();
-
-                ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), ui.available_height()),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        self.draw_layer_detail(ui, selected_layer_idx, &layers[selected_layer_idx]);
-                    },
-                );
-            });
-        } else {
-            ScrollArea::vertical()
-                .id_salt("layers_narrow_scroll")
-                .show(ui, |ui| {
-                    for (idx, layer) in layers.iter().enumerate() {
-                        ui.push_id(&layer.id, |ui| {
-                            let is_sel = idx == selected_layer_idx && self.active_layer > 0;
-                            ui.group(|ui| {
-                                ui.horizontal_wrapped(|ui| {
-                                    if ui
-                                        .selectable_label(
-                                            is_sel,
-                                            RichText::new(&layer.name).strong(),
-                                        )
-                                        .clicked()
-                                    {
-                                        select_layer_idx = Some(idx);
-                                    }
-                                    if ui.button("Edit keys").clicked() {
-                                        self.active_layer = idx + 1;
-                                        self.tab = Tab::Keyboard;
-                                    }
-                                    if ui
-                                        .add_enabled(!locked, egui::Button::new("Delete layer"))
-                                        .clicked()
-                                    {
-                                        delete_layer_idx = Some(idx);
-                                    }
-                                });
-                            });
-                        });
-                    }
-                    ui.add_space(6.0);
-                    self.draw_layer_detail(ui, selected_layer_idx, &layers[selected_layer_idx]);
-                });
-        }
-
-        if let Some(idx) = select_layer_idx {
-            self.active_layer = idx + 1;
-        }
-        if let Some(idx) = delete_layer_idx {
-            self.delete_layer(idx);
-        }
-    }
-
-    fn draw_layer_detail(&mut self, ui: &mut Ui, layer_idx: usize, layer: &Layer) {
-        let locked = self.is_locked();
-        if self.rename_layer_for_id.as_deref() != Some(layer.id.as_str()) {
-            self.rename_layer_for_id = Some(layer.id.clone());
-            self.rename_layer_input = layer.name.clone();
-        }
-
-        ScrollArea::vertical()
-            .id_salt("layer_detail_scroll")
-            .show(ui, |ui| {
-                ui.group(|ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.label(RichText::new("Layer identity").strong());
-                    ui.horizontal_wrapped(|ui| {
-                        let name_lbl = ui.label("Name:");
-                        ui.add_enabled(
-                            !locked,
-                            egui::TextEdit::singleline(&mut self.rename_layer_input)
-                                .hint_text("Layer name")
-                                .desired_width(220.0),
-                        )
-                        .labelled_by(name_lbl.id);
-                        let changed = self.rename_layer_input.trim() != layer.name;
-                        if ui
-                            .add_enabled(!locked && changed, egui::Button::new("Rename"))
-                            .clicked()
-                        {
-                            let name = self.rename_layer_input.clone();
-                            self.rename_layer(layer_idx, &name);
-                        }
-                    });
-                    ui.label(RichText::new(format!("Stable keyd section ID: [{}]", layer.id)).small().monospace().weak());
-                });
-
-                ui.add_space(6.0);
-
-                ui.group(|ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("Hold trigger key:").strong());
-                        if layer.hold.is_empty() {
-                            ui.label(
-                                RichText::new("Not assigned (required before applying)")
-                                    .color(ui.visuals().warn_fg_color),
-                            );
-                        } else {
-                            ui.label(RichText::new(format!("{} ({})", key_name(&layer.hold), layer.hold)).strong());
-                            if ui
-                                .add_enabled(!locked, egui::Button::new("Clear hold key"))
-                                .clicked()
-                            {
-                                self.set_layer_hold(layer_idx, "");
-                            }
-                        }
-                    });
-                    ui.label(
-                        RichText::new(
-                            "Any valid non-recovery key can hold this layer (not limited to Right Alt). Cannot overlap Normal remaps or other layer triggers.",
-                        )
-                        .small()
-                        .weak(),
-                    );
-
-                    ui.horizontal(|ui| {
-                        let hold_filter_lbl = ui.label("Filter hold keys:");
-                        ui.add_enabled(
-                            !locked,
-                            egui::TextEdit::singleline(&mut self.hold_search)
-                                .hint_text("Search hold trigger key...")
-                                .desired_width(200.0),
-                        )
-                        .labelled_by(hold_filter_lbl.id);
-                        if ui
-                            .add_enabled(!self.hold_search.is_empty(), egui::Button::new("Clear"))
-                            .clicked()
-                        {
-                            self.hold_search.clear();
-                        }
-                    });
-
-                    let q = self.hold_search.trim().to_ascii_lowercase();
-                    let mut chosen_hold: Option<String> = None;
-                    ScrollArea::vertical()
-                        .id_salt("layer_hold_picker_scroll")
-                        .max_height(170.0)
-                        .show(ui, |ui| {
-                            for c in &self.hold_choices {
-                                if !q.is_empty()
-                                    && !c.name.to_ascii_lowercase().contains(&q)
-                                    && !c.code.contains(&q)
-                                {
-                                    continue;
-                                }
-                                let conflict = self.hold_conflict_reason(layer_idx, &c.code);
-                                let is_cur = layer.hold == c.code;
-                                let text = if let Some(reason) = &conflict {
-                                    format!("{} ({}) — {reason}", c.name, c.code)
-                                } else {
-                                    format!("{} ({})", c.name, c.code)
-                                };
-                                let enabled = !locked && conflict.is_none();
-                                let btn = ui.add_enabled(enabled, egui::Button::selectable(is_cur, text));
-                                if enabled && btn.clicked() {
-                                    chosen_hold = Some(c.code.clone());
-                                }
-                            }
-                        });
-                    if let Some(h) = chosen_hold {
-                        self.set_layer_hold(layer_idx, &h);
-                    }
-                });
-
-                ui.add_space(6.0);
-
-                ui.group(|ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("Layer mappings ({})", layer.mappings.len())).strong());
-                        if ui.button("Edit in Keyboard tab").clicked() {
-                            self.active_layer = layer_idx + 1;
-                            self.tab = Tab::Keyboard;
-                        }
-                    });
-                    if layer.mappings.is_empty() {
-                        ui.label(RichText::new("No overrides in this layer yet. Click \"Edit in Keyboard tab\" to assign keys.").weak());
-                    } else {
-                        let mut remove_src: Option<String> = None;
-                        for (src, out) in &layer.mappings {
-                            ui.horizontal(|ui| {
-                                ui.label(format!("{} -> {}", key_name(src), key_name(out)));
-                                ui.label(RichText::new(format!("({src} -> {out})")).small().monospace().weak());
-                                if ui.add_enabled(!locked, egui::Button::new("Remove")).clicked() {
-                                    remove_src = Some(src.clone());
-                                }
-                            });
-                        }
-                        if let Some(src) = remove_src {
-                            self.remove_layer_mapping(layer_idx, &src);
-                        }
-                    }
-                });
-            });
-    }
-
-    fn draw_devices_tab(&mut self, ui: &mut Ui) {
-        let locked = self.is_locked();
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Keyboards & diagram preferences").heading());
-            if ui
-                .add_enabled(
-                    !self.device_scan_in_flight && !self.demo,
-                    egui::Button::new("Refresh devices"),
-                )
-                .clicked()
-            {
-                self.trigger_device_scan(ui.ctx());
-            }
-            if self.device_scan_in_flight {
-                ui.spinner();
-                ui.label("Scanning...");
-            }
-        });
-        ui.label(
-            RichText::new(
-                "Layout suggestions are generic approximations based on advertised key capabilities, never certified physical geometry. Diagram preferences are saved per device fingerprint.",
-            )
-            .weak(),
-        );
-        ui.add_space(6.0);
-
-        let list = self.devices_view();
-        let mut action_select: Option<Device> = None;
-        let mut action_clear_draft: Option<String> = None;
-        let mut action_set_layout: Option<(String, LayoutKind)> = None;
-        let mut action_reset_layout: Option<String> = None;
-
-        ScrollArea::vertical()
-            .id_salt("devices_tab_scroll")
-            .show(ui, |ui| {
-                if list.is_empty() {
-                    ui.group(|ui| {
-                        ui.label(RichText::new("No keyboards found yet.").strong());
-                        ui.label("Connect a keyboard and click Refresh devices, or add a draft device ID below.");
-                    });
-                }
-
-                for d in &list {
-                    let is_active = self.selected_device_fingerprint.as_ref() == Some(&d.fingerprint);
-                    let same_id_count = self
-                        .connected_devices
-                        .iter()
-                        .filter(|other| other.id == d.id)
-                        .count();
-                    let assignment = self.config.assignments.iter().find(|a| a.device == d.id);
-                    let (layout, layout_source) =
-                        effective_layout(Some(d), &self.preferences, self.demo);
-
-                    ui.push_id(&d.fingerprint, |ui| {
-                        ui.group(|ui| {
-                            ui.set_min_width(ui.available_width());
-                            ui.horizontal_wrapped(|ui| {
-                                ui.label(RichText::new(&d.name).strong());
-                                ui.label(RichText::new(&d.id).monospace());
-                                if d.connected {
-                                    ui.label(RichText::new("[Connected]").small());
-                                } else {
-                                    ui.label(
-                                        RichText::new("[Disconnected — draft editable]")
-                                            .small()
-                                            .color(ui.visuals().warn_fg_color),
-                                    );
-                                }
-                                if is_active {
-                                    ui.label(
-                                        RichText::new("[Active in editor]")
-                                            .small()
-                                            .color(ui.visuals().hyperlink_color),
-                                    );
-                                }
-                            });
-
-                            ui.label(
-                                RichText::new(format!("Fingerprint: {}", d.fingerprint))
-                                    .small()
-                                    .monospace()
-                                    .weak(),
-                            );
-                            if !d.phys.is_empty() || !d.uniq.is_empty() {
-                                ui.label(
-                                    RichText::new(format!(
-                                        "Attachment: {}   Serial/Uniq: {}",
-                                        if d.phys.is_empty() { "-" } else { &d.phys },
-                                        if d.uniq.is_empty() { "-" } else { &d.uniq }
-                                    ))
-                                    .small()
-                                    .weak(),
-                                );
-                            }
-
-                            if same_id_count > 1 {
-                                ui.label(
-                                    RichText::new(format!(
-                                        "Identical ID notice: {same_id_count} connected units share {}. Keyd selector {} affects all of them together.",
-                                        d.id, d.id
-                                    ))
-                                    .small()
-                                    .color(ui.visuals().warn_fg_color),
-                                );
-                            } else {
-                                ui.label(
-                                    RichText::new(format!(
-                                        "Keyd selector {} applies to any identical keyboard sharing this ID.",
-                                        d.id
-                                    ))
-                                    .small()
-                                    .weak(),
-                                );
-                            }
-
-                            ui.horizontal_wrapped(|ui| {
-                                let dia_lbl = ui.label("Diagram:");
-                                egui::ComboBox::from_id_salt(("dev_layout", &d.fingerprint))
-                                    .selected_text(layout.label())
-                                    .show_ui(ui, |ui| {
-                                        for &kind in LayoutKind::all() {
-                                            if ui.selectable_label(kind == layout, kind.label()).clicked() {
-                                                action_set_layout = Some((d.fingerprint.clone(), kind));
-                                            }
-                                        }
-                                    })
-                                    .response
-                                    .labelled_by(dia_lbl.id);
-                                ui.label(RichText::new(layout_source.label()).small().weak());
-                                if self.preferences.contains_key(&d.fingerprint)
-                                    && ui.button("Use suggestion").clicked()
-                                {
-                                    action_reset_layout = Some(d.fingerprint.clone());
-                                }
-                            });
-
-                            ui.horizontal_wrapped(|ui| {
-                                if let Some(a) = assignment {
-                                    ui.label(format!(
-                                        "Draft: {} normal remap(s), {} optional layer(s)",
-                                        a.profile.mappings.len(),
-                                        a.profile.layers.len()
-                                    ));
-                                } else {
-                                    ui.label(RichText::new("Draft: unchanged (no remaps)").weak());
-                                }
-
-                                if ui.button("Edit keyboard").clicked() {
-                                    action_select = Some(d.clone());
-                                }
-                                if assignment.is_some()
-                                    && ui
-                                        .add_enabled(!locked, egui::Button::new("Clear device draft"))
-                                        .clicked()
-                                {
-                                    action_clear_draft = Some(d.id.clone());
-                                }
-                            });
-                        });
-                    });
-                    ui.add_space(4.0);
-                }
-
-                ui.add_space(6.0);
-                ui.collapsing("Add draft by explicit device ID (advanced)", |ui| {
-                    ui.label("Enter a vendor:product (e.g. 046d:c52b) or vendor:product:hash ID to edit an offline draft.");
-                    ui.horizontal(|ui| {
-                        ui.add_enabled(
-                            !locked,
-                            egui::TextEdit::singleline(&mut self.manual_device_id)
-                                .hint_text("046d:c52b or 046d:c52b:deadbeef")
-                                .desired_width(240.0),
-                        );
-                        if ui.add_enabled(!locked, egui::Button::new("Add draft device")).clicked() {
-                            let id = self.manual_device_id.trim().to_ascii_lowercase();
-                            if !valid_device(&id) {
-                                self.manual_device_error = Some(
-                                    "Use lowercase hex vendor:product or vendor:product:8-hex-hash."
-                                        .into(),
-                                );
-                            } else {
-                                self.manual_device_error = None;
-                                self.checkpoint();
-                                self.selected_device_id = Some(id.clone());
-                                self.selected_device_fingerprint = Some(format!("disconnected:{id}"));
-                                self.ensure_assignment();
-                                self.manual_device_id.clear();
-                                self.reconcile_selection();
-                                self.set_status(format!("Added draft entry for {id}."), false);
-                            }
-                        }
-                    });
-                    if let Some(err) = &self.manual_device_error {
-                        ui.label(RichText::new(err).color(ui.visuals().error_fg_color));
-                    }
-                });
-            });
-
-        if let Some(d) = action_select {
-            self.select_device(&d);
-            self.tab = Tab::Keyboard;
-        }
-        if let Some(id) = action_clear_draft {
-            self.remove_device_assignment(&id);
-        }
-        if let Some((fp, kind)) = action_set_layout {
-            self.set_layout_preference(ui.ctx(), &fp, kind);
-        }
-        if let Some(fp) = action_reset_layout {
-            self.clear_layout_preference(ui.ctx(), &fp);
-        }
-    }
-
     fn draw_help_tab(&mut self, ui: &mut Ui) {
         let locked = self.is_locked();
-        ScrollArea::vertical()
-            .id_salt("help_tab_scroll")
-            .show(ui, |ui| {
-                ui.set_max_width(680.0);
-                ui.heading("Help & Recovery");
-                ui.add_space(6.0);
-
-                ui.label(RichText::new("Workflow").strong());
-                ui.label("1. Choose a keyboard and physical diagram in Keyboard or Devices.");
-                ui.label("2. Stay on Normal keys for everyday remaps (such as Caps Lock -> Left Ctrl).");
-                ui.label("3. Optionally add momentary hold layers in the Layers tab using any safe hold key.");
-                ui.label("4. Save draft stores your local draft without changing your active keyboard.");
-                ui.label("5. Review & apply runs diagnostics, shows exact keyd file changes, and starts a 45-second test.");
-
-                ui.add_space(10.0);
-                ui.label(RichText::new("Emergency Recovery").strong());
-                ui.label("• Keyd panic sequence: press Backspace + Escape + Enter together to terminate keyd immediately.");
-                ui.label("• Escape, Enter, and Backspace are reserved source keys and cannot be remapped or used as layer triggers.");
-                ui.label("• During a 45-second test, an independent systemd rollback helper owns the deadline and restores previous mappings automatically if unconfirmed.");
-                ui.label("• Terminal fallback command: omarchy-keylayers disable");
-
-                ui.add_space(8.0);
-                let disable_btn = ui.add_enabled(
-                    !self.demo && !locked,
-                    egui::Button::new("Disable active mappings..."),
-                );
-                if self.demo {
-                    disable_btn.on_disabled_hover_text("Disabled in demo mode.");
-                } else if disable_btn.clicked() {
-                    self.confirm_disable_open = true;
-                }
-
-                ui.add_space(10.0);
-                ui.label(RichText::new("Capabilities & Honest Scope").strong());
-                ui.label("• Automatic diagram choices are generic approximations from Linux capability bits, never certified exact physical layouts.");
-                ui.label("• Identical keyboards sharing a vendor:product ID receive the same keyd assignment.");
-                ui.label("• Key tester observes logical key events delivered to this focused window after remapping; it does not read raw physical devices or simulate unsaved drafts.");
-
-                ui.add_space(10.0);
-                ui.label(RichText::new("Shortcuts").strong());
-                ui.label("• Ctrl+S: Save draft");
-                ui.label("• Ctrl+Z / Ctrl+Y: Undo / Redo draft edit");
-                ui.label("• Esc: Close active dialog or stop Key tester");
+        ScrollArea::vertical().id_salt("help_tab_scroll").show(ui, |ui| {
+            ui.set_max_width(720.0);
+            ui.heading("Help & recovery");
+            ui.add_space(20.0);
+            ui.label(RichText::new("Find the right workspace").strong());
+            ui.label("Keyboard remaps ordinary keys. Layers adds optional hold shortcuts. Devices manages keyboard layouts. Test shows live window input.");
+            ui.add_space(18.0);
+            ui.label(RichText::new("Save, then test").strong());
+            ui.label("Ctrl+S saves a draft. Review changes starts a 45-second test. Choose Keep changes or Revert now; unconfirmed tests retain independent rollback.");
+            ui.add_space(18.0);
+            ui.label(RichText::new("Emergency recovery").strong());
+            ui.horizontal_wrapped(|ui| {
+                workspace_views::key_chip(ui, "Backspace");
+                ui.label("+");
+                workspace_views::key_chip(ui, "Escape");
+                ui.label("+");
+                workspace_views::key_chip(ui, "Enter");
             });
+            ui.label("Press together to stop keyd. These source keys stay protected.");
+            ui.add_space(8.0);
+            let disable = ui.add_enabled(!self.demo && !locked, egui::Button::new("Disable active mappings..."));
+            if self.demo { disable.on_disabled_hover_text("System changes are disabled in demo mode."); }
+            else if disable.clicked() { self.confirm_disable_open = true; }
+            ui.add_space(18.0);
+            ui.label(RichText::new("Shortcuts").strong());
+            ui.label("Ctrl+S  Save draft        Ctrl+Z  Undo        Ctrl+Y  Redo");
+            ui.label("Escape closes a dialog or stops key testing.");
+            ui.add_space(18.0);
+            egui::CollapsingHeader::new("Input and device details").show(ui, |ui| {
+                ui.label("Test receives logical input after system remapping. It cannot identify the physical keyboard or simulate drafts.");
+                ui.label("Diagram suggestions are approximate. Identical keyboards sharing an ID receive the same remaps.");
+                ui.label("Terminal recovery: omarchy-keylayers disable");
+            });
+        });
     }
 }
 
@@ -2765,14 +1582,18 @@ impl eframe::App for KeylayersApp {
         }
 
         egui::Panel::top("top_nav_bar").show(ui, |ui| {
-            self.draw_top_bar(ui);
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(24, 16))
+                .show(ui, |ui| self.draw_shell_header(ui));
         });
 
         egui::Panel::bottom("status_bar").show(ui, |ui| {
-            self.draw_bottom_bar(ui);
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(24, 8))
+                .show(ui, |ui| self.draw_shell_status(ui));
         });
 
-        egui::CentralPanel::default().show(ui, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(ui.visuals().panel_fill).inner_margin(egui::Margin::symmetric(32, 24))).show(ui, |ui| {
             if let Some(err) = &self.startup_error {
                 ui.label(
                     RichText::new("Startup configuration error — editing disabled to protect saved drafts:")
@@ -2786,9 +1607,10 @@ impl eframe::App for KeylayersApp {
             }
 
             match self.tab {
-                Tab::Keyboard => self.draw_keyboard_tab(ui),
-                Tab::Layers => self.draw_layers_tab(ui),
-                Tab::Devices => self.draw_devices_tab(ui),
+                Tab::Keyboard => self.draw_keyboard_page(ui),
+                Tab::Layers => self.draw_layers_page(ui),
+                Tab::Devices => self.draw_devices_page(ui),
+                Tab::Test => self.draw_test_page(ui),
                 Tab::Help => self.draw_help_tab(ui),
             }
         });
@@ -2836,20 +1658,7 @@ impl eframe::App for KeylayersApp {
                 _ => {}
             }
         } else if self.assignment_popup_open {
-            let response =
-                egui::Modal::new(egui::Id::unique("assign_key_popup")).show(&ctx, |ui| {
-                    ui.set_width((ctx.content_rect().width() - 48.0).clamp(260.0, 540.0));
-                    if ui.button("Done").clicked() {
-                        self.assignment_popup_open = false;
-                    }
-                    ScrollArea::vertical()
-                        .id_salt("assignment_popup_scroll")
-                        .max_height((ctx.content_rect().height() - 140.0).max(120.0))
-                        .show(ui, |ui| self.draw_assignment_inspector(ui, false));
-                });
-            if response.should_close() {
-                self.assignment_popup_open = false;
-            }
+            self.draw_assignment_dialog(ui);
         }
     }
 }
@@ -2984,12 +1793,10 @@ mod tests {
             harness.run();
             assert_eq!(harness.state().selected_key, "capslock");
 
-            let lctrl = harness.get_by_label("Left Ctrl [Modifier] (leftcontrol)");
+            let lctrl = harness.get_by_label("Left Ctrl");
             lctrl.scroll_to_me();
             harness.run();
-            harness
-                .get_by_label("Left Ctrl [Modifier] (leftcontrol)")
-                .click();
+            harness.get_by_label("Left Ctrl").click();
             harness.run();
             assert_eq!(
                 harness.state().config.assignments[0]
@@ -3010,84 +1817,72 @@ mod tests {
 
     #[test]
     fn protected_recovery_keys_and_trigger_conflicts_are_enforced() {
-        let backend = Arc::new(MockBackend::new());
-        let mut harness = test_harness(egui::vec2(1280.0, 820.0), true, backend);
-
+        let mut harness = test_harness(
+            egui::vec2(1280.0, 820.0),
+            true,
+            Arc::new(MockBackend::new()),
+        );
         for code in ["Escape", "Enter", "Backspace"] {
             harness
                 .get_by_label_contains(&format!("Keycap {code}:"))
                 .click();
             harness.run();
-            harness
-                .get_by_label("Left Ctrl [Modifier] (leftcontrol)")
-                .click();
+            harness.get_by_label("This recovery key stays unchanged.");
+            assert!(harness.query_by_label("Left Ctrl").is_none());
+            harness.get_by_label("Close key picker").click();
             harness.run();
-            assert!(
-                harness.state().config.assignments.is_empty(),
-                "Protected key {code} must not be remappable"
-            );
+            assert!(harness.state().config.assignments.is_empty());
         }
-
-        // Remap Caps Lock normally, then verify it cannot be chosen as a layer hold key
-        harness.get_by_label_contains("Keycap Caps Lock:").click();
-        harness.run();
+        harness.state_mut().selected_key = "capslock".into();
         harness
-            .get_by_label("Left Ctrl [Modifier] (leftcontrol)")
-            .click();
-        harness.run();
-
-        harness.get_by_label("Layers").click();
-        harness.run();
-        harness.get_by_label("+ ESDF preset").click();
-        harness.run();
-
-        // Caps Lock should show conflict and remain disabled in hold picker
-        harness
-            .get_by_label("Caps Lock (capslock) — Remapped in Normal keys")
-            .click();
-        harness.run();
-        assert_ne!(
-            harness.state().config.assignments[0].profile.layers[0].hold,
-            "capslock"
-        );
+            .state_mut()
+            .assign_selected_key_output("leftcontrol");
+        harness.state_mut().add_preset_as_layer(0);
+        let before = harness.state().config.clone();
+        harness.state_mut().set_layer_hold(0, "capslock");
+        assert_eq!(harness.state().config, before);
+        assert!(harness.state().status_is_error);
     }
 
     #[test]
     fn layer_add_preset_hold_rename_delete_and_undo() {
-        let backend = Arc::new(MockBackend::new());
-        let mut harness = test_harness(egui::vec2(1280.0, 820.0), true, backend);
-
+        let mut harness = test_harness(
+            egui::vec2(1280.0, 820.0),
+            true,
+            Arc::new(MockBackend::new()),
+        );
         harness.get_by_label("Layers").click();
         harness.run();
-
-        // Add ESDF preset as optional layer
-        harness.get_by_label("+ ESDF preset").click();
+        assert!(
+            harness.query_by_label("Layer name").is_none(),
+            "Creation form must be on demand"
+        );
+        harness.get_by_label("Add layer").click();
+        harness.run();
+        harness.get_by_label("Use ESDF").click();
         harness.run();
         assert_eq!(
             harness.state().config.assignments[0].profile.layers.len(),
             1
         );
-        assert_eq!(
-            harness.state().config.assignments[0].profile.layers[0].hold,
-            "rightalt"
-        );
-
-        // Search and pick Space as hold key (not hardcoded to rightalt)
-        let hold_search = harness.get_by_label("Filter hold keys:");
-        hold_search.focus();
-        hold_search.type_text("space");
+        assert_eq!(harness.state().tab, Tab::Layers);
+        harness
+            .get_by_label("Layer settings for ESDF navigation")
+            .click();
         harness.run();
-        harness.get_by_label("Space (space)").click();
+        harness.get_by_label("Filter hold keys").focus();
+        harness.get_by_label("Filter hold keys").type_text("space");
+        harness.run();
+        harness.get_by_label("Space").scroll_to_me();
+        harness.run();
+        harness.get_by_label("Space").click();
         harness.run();
         assert_eq!(
             harness.state().config.assignments[0].profile.layers[0].hold,
             "space"
         );
-
-        // Rename layer
-        let name_field = harness.get_by_label("Name:");
-        name_field.focus();
-        name_field.type_text(" Nav");
+        harness.get_by_label("Layer name").focus();
+        harness.get_by_label("Layer name").type_text(" Nav");
         harness.run();
         harness.get_by_label("Rename").click();
         harness.run();
@@ -3095,18 +1890,13 @@ mod tests {
             harness.state().config.assignments[0].profile.layers[0].name,
             "ESDF navigation Nav"
         );
-
-        // Delete layer and undo
+        harness.get_by_label("Delete layer").scroll_to_me();
+        harness.run();
         harness.get_by_label("Delete layer").click();
         harness.run();
         assert!(harness.state().config.assignments.is_empty());
-
-        harness.get_by_label_contains("Undo").click();
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
         harness.run();
-        assert_eq!(
-            harness.state().config.assignments[0].profile.layers.len(),
-            1
-        );
         assert_eq!(
             harness.state().config.assignments[0].profile.layers[0].hold,
             "space"
@@ -3154,9 +1944,9 @@ mod tests {
         );
         harness.get_by_label_contains("Keycap F:").click();
         harness.run();
-        harness.get_by_label("Up Arrow (up)").scroll_to_me();
+        harness.get_by_label("Up Arrow").scroll_to_me();
         harness.run();
-        harness.get_by_label("Up Arrow (up)").click();
+        harness.get_by_label("Up Arrow").click();
         harness.run();
         assert_eq!(
             harness.state().config.assignments[0]
@@ -3172,7 +1962,7 @@ mod tests {
         let backend = Arc::new(MockBackend::new());
         let mut harness = test_harness(egui::vec2(1280.0, 820.0), true, backend);
 
-        harness.get_by_label("Review & apply").click();
+        harness.get_by_label("Review changes").click();
         wait_for(&mut harness, |s| s.review_modal.is_some());
         harness.run();
 
@@ -3193,7 +1983,7 @@ mod tests {
         *backend.confirm_result.lock().unwrap() = Err("helper timeout".into());
         let mut harness = test_harness(egui::vec2(1024.0, 720.0), false, backend.clone());
 
-        harness.get_by_label("Review & apply").click();
+        harness.get_by_label("Review changes").click();
         wait_for(&mut harness, |s| s.review_modal.is_some());
         harness.run();
 
@@ -3250,9 +2040,7 @@ mod tests {
 
         harness.get_by_label_contains("Keycap Caps Lock:").click();
         harness.run();
-        harness
-            .get_by_label("Left Ctrl [Modifier] (leftcontrol)")
-            .click();
+        harness.get_by_label("Left Ctrl").click();
         harness.run();
         assert!(harness.state().dirty());
 
@@ -3292,20 +2080,25 @@ mod tests {
             true,
             Arc::new(MockBackend::new()),
         );
-        harness
-            .get_by_label("Left Ctrl [Modifier] (leftcontrol)")
-            .focus();
+        harness.get_by_label("Test").click();
         harness.run();
-        harness.state_mut().tester_active = true;
+        harness.get_by_label("Start testing").click();
+        harness.run();
+        harness.get_by_label("Stop testing").focus();
+        harness.run();
         harness.key_press(Key::Space);
         harness
             .input_mut()
             .events
             .push(egui::Event::Text("abc".into()));
         harness.run();
+        assert!(harness.state().tester_active);
         assert!(harness.state().config.assignments.is_empty());
         assert!(harness.state().output_search.is_empty());
         assert_eq!(harness.state().last_tested_key.as_deref(), Some("space"));
+        harness.key_press(Key::Escape);
+        harness.run();
+        assert!(!harness.state().tester_active);
     }
 
     #[test]

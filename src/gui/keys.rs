@@ -55,16 +55,6 @@ pub enum LayoutSource {
     DemoTemplate,
 }
 
-impl LayoutSource {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::UserSelected => "Saved preference",
-            Self::GenericSuggestion => "Generic approximation",
-            Self::DemoTemplate => "Demo template",
-        }
-    }
-}
-
 pub fn effective_layout(
     device: Option<&Device>,
     preferences: &BTreeMap<String, String>,

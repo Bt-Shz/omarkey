@@ -37,12 +37,12 @@ pub fn show_review_modal(ui: &Ui, review: &ReviewModal, demo: bool, busy: bool) 
     let mut action = ModalAction::None;
     let modal = Modal::new(Id::unique("review_apply_modal")).show(ui.ctx(), |ui| {
         ui.set_max_width(680.0);
-        ui.heading("Review & apply");
+        ui.heading("Review changes");
         ui.add_space(4.0);
 
         if demo {
             ui.label(
-                RichText::new("Demo mode: review is read-only and system changes are disabled.")
+                RichText::new("Demo preview. System changes are disabled.")
                     .color(ui.visuals().warn_fg_color),
             );
             ui.add_space(4.0);
@@ -54,11 +54,20 @@ pub fn show_review_modal(ui: &Ui, review: &ReviewModal, demo: bool, busy: bool) 
             .max_height(max_h)
             .show(ui, |ui| match &review.content {
                 Ok(text) => {
-                    ui.add(
-                        egui::Label::new(RichText::new(text).monospace())
-                            .wrap()
-                            .selectable(true),
-                    );
+                    let (summary, details) = text
+                        .split_once("Generated file replacements (- previous / + proposed):")
+                        .unwrap_or((text, ""));
+                    ui.add(egui::Label::new(summary.trim()).wrap().selectable(true));
+                    if !details.trim().is_empty() {
+                        ui.add_space(12.0);
+                        egui::CollapsingHeader::new("Configuration details").show(ui, |ui| {
+                            ui.add(
+                                egui::Label::new(RichText::new(details.trim()).monospace())
+                                    .wrap()
+                                    .selectable(true),
+                            );
+                        });
+                    }
                 }
                 Err(err) => {
                     ui.label(

@@ -331,55 +331,66 @@ impl KeylayersApp {
             Vec2::new(width, available.height()),
         );
         ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-            ui.vertical_centered(|ui| {
-                ui.heading("Make it your keyboard");
-                ui.weak("Select a key to change what it sends.");
-            });
-            ui.add_space(28.0);
-            if self.selected_device_id.is_none() {
-                ui.heading("Connect a keyboard");
-                if ui.button("Open Devices").clicked() {
-                    self.tab = Tab::Devices;
-                }
-                return;
-            }
-            let device = self.selected_device();
-            let (layout, _) = effective_layout(device.as_ref(), &self.preferences, self.demo);
-            let layers = self
-                .current_assignment()
-                .map(|a| a.profile.layers.clone())
-                .unwrap_or_default();
-            self.active_layer = self.active_layer.min(layers.len());
-            ui.horizontal(|ui| {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let selected = self.active_layer.checked_sub(1).and_then(|i| layers.get(i));
-                    let response = egui::ComboBox::from_id_salt("keyboard_layer_selector")
-                        .selected_text(selected.map_or("Normal keys", |layer| layer.name.as_str()))
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.active_layer, 0, "Normal keys");
-                            for (index, layer) in layers.iter().enumerate() {
-                                ui.selectable_value(&mut self.active_layer, index + 1, &layer.name);
-                            }
-                        })
-                        .response;
-                    response
-                        .widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, "View layer"));
-                    ui.weak("View layer");
-                });
-            });
-            if let Some(layer) = self.active_layer.checked_sub(1).and_then(|i| layers.get(i)) {
-                ui.horizontal_wrapped(|ui| {
-                    ui.weak(format!("Editing {}", layer.name));
-                    if !layer.hold.is_empty() {
-                        key_chip(ui, &format!("Hold {}", key_name(&layer.hold)));
-                    }
-                    ui.weak("Other keys inherit Normal keys. Preview only until applied.");
-                });
-            }
-            ui.add_space(12.0);
             ScrollArea::vertical()
                 .id_salt("keyboard_workspace_scroll")
                 .show(ui, |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.heading("Make it your keyboard");
+                        ui.weak("Select a key to change what it sends.");
+                    });
+                    ui.add_space(28.0);
+                    if self.selected_device_id.is_none() {
+                        ui.heading("Connect a keyboard");
+                        if ui.button("Open Devices").clicked() {
+                            self.tab = Tab::Devices;
+                        }
+                        return;
+                    }
+                    let device = self.selected_device();
+                    let (layout, _) =
+                        effective_layout(device.as_ref(), &self.preferences, self.demo);
+                    let layers = self
+                        .current_assignment()
+                        .map(|a| a.profile.layers.clone())
+                        .unwrap_or_default();
+                    self.active_layer = self.active_layer.min(layers.len());
+                    ui.horizontal(|ui| {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let selected =
+                                self.active_layer.checked_sub(1).and_then(|i| layers.get(i));
+                            let response = egui::ComboBox::from_id_salt("keyboard_layer_selector")
+                                .selected_text(
+                                    selected.map_or("Normal keys", |layer| layer.name.as_str()),
+                                )
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut self.active_layer, 0, "Normal keys");
+                                    for (index, layer) in layers.iter().enumerate() {
+                                        ui.selectable_value(
+                                            &mut self.active_layer,
+                                            index + 1,
+                                            &layer.name,
+                                        );
+                                    }
+                                })
+                                .response;
+                            response.widget_info(|| {
+                                WidgetInfo::labeled(Role::ComboBox, true, "View layer")
+                            });
+                            ui.weak("View layer");
+                        });
+                    });
+                    if let Some(layer) =
+                        self.active_layer.checked_sub(1).and_then(|i| layers.get(i))
+                    {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.weak(format!("Editing {}", layer.name));
+                            if !layer.hold.is_empty() {
+                                key_chip(ui, &format!("Hold {}", key_name(&layer.hold)));
+                            }
+                            ui.weak("Other keys inherit Normal keys. Preview only until applied.");
+                        });
+                    }
+                    ui.add_space(12.0);
                     if self.draw_keyboard_canvas_section(ui, layout) {
                         self.assignment_popup_open = true;
                     }

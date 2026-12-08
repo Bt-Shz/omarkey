@@ -2,6 +2,7 @@
 
 ## 0.1.0
 
+- Start real-device sessions in Devices with explicit keyboard selection, show the selected editing target across workspaces, and retain that choice without silently switching keyboards after discovery changes.
 - Added a Keyboard layer selector with matching diagram and override edits, larger Geist Semibold headings, and a primary icon-led Start testing button with a responsive header.
 - Centered the tabs and keyboard workspace, removed header branding and the duplicate device picker, added finite tab transitions with reduced motion, and switched the default appearance to Tokyo Night with Geist typography.
 - Bound Hyprland diagnostics by time and output size, reject non-regular/oversized profile imports, and provide actionable errors for outdated installed helpers.

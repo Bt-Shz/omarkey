@@ -146,6 +146,81 @@ fn synthetic_external_device() -> Device {
 }
 
 #[test]
+fn explicit_device_choice_targets_all_editing_workspaces() {
+    let backend: Arc<dyn Backend> = Arc::new(DummyBackend::demo());
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1280.0, 820.0))
+        .with_step_dt(1.0 / 60.0)
+        .with_max_steps(120)
+        .build_eframe(move |cc| {
+            KeylayersApp::new(cc, storage::demo_config(), BTreeMap::new(), false, backend)
+        });
+    let ctx = harness.ctx.clone();
+    harness.state_mut().trigger_device_scan(&ctx);
+    wait_for_idle(&mut harness, |a| {
+        !a.device_scan_in_flight && !a.connected_devices.is_empty()
+    });
+    assert_eq!(harness.state().tab, Tab::Devices);
+    assert!(harness.state().selected_device_id.is_none());
+    let external = synthetic_external_device();
+    harness.state_mut().connected_devices.push(external.clone());
+    settle(&mut harness);
+    let choices: Vec<_> = harness.get_all_by_label("Select keyboard").collect();
+    choices[1].click();
+    settle(&mut harness);
+    assert_eq!(harness.state().tab, Tab::Keyboard);
+    assert_eq!(
+        harness.state().selected_device_id.as_deref(),
+        Some(external.id.as_str())
+    );
+    harness.state_mut().selected_key = "f".into();
+    harness.state_mut().assign_selected_key_output("up");
+    assert_eq!(
+        harness
+            .state()
+            .current_assignment()
+            .unwrap()
+            .profile
+            .mappings["f"],
+        "up"
+    );
+    assert!(
+        !harness.state().config.assignments[0]
+            .profile
+            .mappings
+            .contains_key("f")
+    );
+    for tab in ["Layers", "Test", "Keyboard"] {
+        harness.get_by_role_and_label(Role::Button, tab).click();
+        settle(&mut harness);
+        assert_eq!(
+            harness.state().selected_device_id.as_deref(),
+            Some(external.id.as_str())
+        );
+        assert!(harness.query_by_label("Change keyboard").is_some());
+    }
+    // Reordering discovery must preserve the explicit target.
+    harness.state_mut().connected_devices.reverse();
+    harness.state_mut().reconcile_selection();
+    assert_eq!(
+        harness.state().selected_device_id.as_deref(),
+        Some(external.id.as_str())
+    );
+    // Losing a device with no saved draft must never select a different unit.
+    harness
+        .state_mut()
+        .config
+        .assignments
+        .retain(|a| a.device != external.id);
+    harness
+        .state_mut()
+        .connected_devices
+        .retain(|d| d.id != external.id);
+    harness.state_mut().reconcile_selection();
+    assert!(harness.state().selected_device_id.is_none());
+}
+
+#[test]
 fn theme_toggle_switches_dark_and_light_and_updates_ctx() {
     let mut harness = build_harness(egui::vec2(1280.0, 820.0), 1.0, false);
     settle(&mut harness);
@@ -294,6 +369,10 @@ fn keyboard_layer_selector_previews_and_edits_the_selected_map() {
         settle(&mut harness);
         harness
             .get_by_role_and_label(Role::ComboBox, "View layer")
+            .scroll_to_me();
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::ComboBox, "View layer")
             .click();
         settle(&mut harness);
         harness.get_by_label("Symbols").click();
@@ -322,6 +401,10 @@ fn keyboard_layer_selector_previews_and_edits_the_selected_map() {
             config.assignments[0].profile.mappings
         );
         harness.get_by_label("Close key picker").click();
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::ComboBox, "View layer")
+            .scroll_to_me();
         settle(&mut harness);
         harness
             .get_by_role_and_label(Role::ComboBox, "View layer")

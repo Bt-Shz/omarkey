@@ -14,7 +14,7 @@ omarchy-keylayers
 
 `-f` rebuilds the current source even when a package with the same version already exists. Installing the package updates both the GUI and the privileged helper; an older installed helper may share version `0.1.0` while lacking the required format/protocol probes. Run the editor without `--demo`.
 
-In **Devices**, select your real keyboard and choose **Edit keyboard**. Assign a key, then **Review changes → Start 45s test**, authenticate, test in another application, and choose **Keep changes**. The helper starts keyd during the test and enables it after confirmation. Saving a draft alone never activates it. Demo drafts stay separate; create or import a profile for the real device.
+The editor opens in **Devices**. Click **Select keyboard** on your real keyboard; this choice becomes the editing target across Keyboard and Layers, and provides the diagram in Test. Its name remains visible with **Change keyboard**. Assign a key, then **Review changes → Start 45s test**, authenticate, test in another application, and choose **Keep changes**. The helper starts keyd during the test and enables it after confirmation. Saving a draft alone never activates it. Demo drafts stay separate; create or import a profile for the real device.
 
 ## Native GUI editor
 
@@ -67,7 +67,7 @@ cargo run --bin omarchy-keylayers
 
 ### Choose your keyboard and diagram
 
-1. Open **Devices**, choose the keyboard you want to edit, and click **Edit keyboard**. A laptop's built-in keyboard may appear as **AT Translated Set 2 keyboard** rather than the laptop model.
+1. Open **Devices**, choose the keyboard you want to edit, and click **Select keyboard**. The card shows **Selected**; other editing tabs use that keyboard until you choose another. A laptop's built-in keyboard may appear as **AT Translated Set 2 keyboard** rather than the laptop model.
 2. Pick the closest physical diagram (`ANSI TKL`, `ISO TKL`, `ANSI full-size`, `ISO full-size`, or `ANSI 60%`). **Full-size** includes a numpad, **TKL** omits it, **60%** is compact; **ANSI** has a horizontal Enter key, while **ISO** has a tall Enter key and an extra key beside Left Shift.
 3. Verify that the keys you want to edit appear where expected. Linux drivers can advertise ISO or numpad keys that a laptop lacks; manual layout choices are saved per device in `ui.toml` and only affect the drawing.
 

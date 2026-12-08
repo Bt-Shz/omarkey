@@ -168,8 +168,10 @@ impl super::KeylayersApp {
                 );
                 ui.add(
                     egui::Label::new(
-                        RichText::new("Select a keyboard to edit or choose its diagram.")
-                            .color(palette.text_secondary),
+                        RichText::new(
+                            "Choose the keyboard to use across Keyboard, Layers and Test.",
+                        )
+                        .color(palette.text_secondary),
                     )
                     .wrap(),
                 );
@@ -516,7 +518,12 @@ fn draw_device_identity(
                     .on_hover_text("Offline draft — editable until the keyboard reconnects.");
                 }
                 if is_active {
-                    draw_chip(ui, "Active", palette.chip_active_bg, palette.chip_active_fg);
+                    draw_chip(
+                        ui,
+                        "Selected",
+                        palette.chip_active_bg,
+                        palette.chip_active_fg,
+                    );
                 }
             });
             ui.add_space(2.0);
@@ -538,7 +545,7 @@ fn draw_device_actions(
     actions: &mut DevicePageActions,
 ) {
     ui.horizontal(|ui| {
-        if icon_text_button(ui, Icon::Edit, "Edit keyboard", true, palette).clicked() {
+        if icon_text_button(ui, Icon::Check, "Select keyboard", true, palette).clicked() {
             actions.select = Some(device.clone());
         }
         if has_draft {
@@ -555,7 +562,7 @@ fn draw_device_actions_rtl(
     palette: &DevicesPalette,
     actions: &mut DevicePageActions,
 ) {
-    if icon_text_button(ui, Icon::Edit, "Edit keyboard", true, palette).clicked() {
+    if icon_text_button(ui, Icon::Check, "Select keyboard", true, palette).clicked() {
         actions.select = Some(device.clone());
     }
     if has_draft {

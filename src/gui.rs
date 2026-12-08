@@ -257,7 +257,12 @@ impl KeylayersApp {
             status_is_error: false,
             last_title: String::new(),
         };
-        app.reconcile_selection();
+        if demo {
+            app.reconcile_selection();
+        } else {
+            app.tab = Tab::Devices;
+            app.status_message = "Choose a keyboard in Devices to start editing.".into();
+        }
         app
     }
 
@@ -272,7 +277,10 @@ impl KeylayersApp {
     ) -> Self {
         let mut app = Self::new(cc, config, preferences, demo, backend);
         app.connected_devices = devices;
-        app.reconcile_selection();
+        if let Some(device) = app.devices_view().first() {
+            app.select_device(device);
+        }
+        app.tab = Tab::Keyboard;
         app
     }
 
@@ -330,7 +338,13 @@ impl KeylayersApp {
                     .as_ref()
                     .and_then(|id| list.iter().find(|d| &d.id == id))
             })
-            .unwrap_or(&list[0]);
+            .or_else(|| self.demo.then(|| &list[0]));
+        let Some(found) = found else {
+            self.selected_device_id = None;
+            self.selected_device_fingerprint = None;
+            self.active_layer = 0;
+            return;
+        };
         self.selected_device_id = Some(found.id.clone());
         self.selected_device_fingerprint = Some(found.fingerprint.clone());
         self.clamp_layer_selection();
@@ -353,6 +367,10 @@ impl KeylayersApp {
         self.selected_device_fingerprint = Some(device.fingerprint.clone());
         self.active_layer = 0;
         self.rename_layer_for_id = None;
+        self.assignment_popup_open = false;
+        self.tester_active = false;
+        self.live_keys.clear();
+        self.last_tested_key = None;
         self.clamp_layer_selection();
     }
 
@@ -1636,6 +1654,24 @@ impl eframe::App for KeylayersApp {
                 return;
             }
 
+            if matches!(self.tab, Tab::Keyboard | Tab::Layers | Tab::Test) {
+                let device = self.selected_device();
+                ui.horizontal_wrapped(|ui| {
+                    ui.weak(device.as_ref().map_or("No keyboard selected", |d| d.name.as_str()));
+                    if ui.small_button("Change keyboard").clicked() {
+                        self.tab = Tab::Devices;
+                        self.tester_active = false;
+                        self.live_keys.clear();
+                    }
+                });
+                ui.add_space(12.0);
+                if device.is_none() {
+                    ui.heading("Choose your keyboard");
+                    ui.weak("Select a keyboard in Devices before editing its keys or layers.");
+                    if ui.button("Choose keyboard").clicked() { self.tab = Tab::Devices; }
+                    return;
+                }
+            }
             match self.tab {
                 Tab::Keyboard => self.draw_keyboard_page(ui),
                 Tab::Layers => self.draw_layers_page(ui),
@@ -1964,7 +2000,7 @@ mod tests {
                 .query_by_label_contains("Travel board (disconnected)")
                 .is_some()
         );
-        let edit_btns: Vec<_> = harness.get_all_by_label("Edit keyboard").collect();
+        let edit_btns: Vec<_> = harness.get_all_by_label("Select keyboard").collect();
         assert_eq!(edit_btns.len(), 2);
         edit_btns[1].click();
         harness.run();

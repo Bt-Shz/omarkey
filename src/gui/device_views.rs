@@ -163,14 +163,12 @@ impl super::KeylayersApp {
             ui.vertical(|ui| {
                 ui.label(
                     RichText::new("Devices")
-                        .size(21.0)
-                        .strong()
+                        .heading()
                         .color(palette.text_primary),
                 );
                 ui.add(
                     egui::Label::new(
                         RichText::new("Select a keyboard to edit or choose its diagram.")
-                            .small()
                             .color(palette.text_secondary),
                     )
                     .wrap(),

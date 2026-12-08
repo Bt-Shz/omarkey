@@ -13,7 +13,7 @@ use egui::{
 use omarchy_keylayers::valid_device;
 
 const MAX_CONTENT_WIDTH: f32 = 880.0;
-const COMPACT_ROW_THRESHOLD: f32 = 540.0;
+const COMPACT_ROW_THRESHOLD: f32 = 760.0;
 
 #[derive(Default)]
 struct DevicePageActions {

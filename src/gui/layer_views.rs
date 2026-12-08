@@ -506,7 +506,7 @@ impl super::KeylayersApp {
                             egui::Sides::new().show(
                                 ui,
                                 |ui| {
-                                    ui.label(RichText::new("Current mappings").strong());
+                                    ui.label(RichText::new("Current mappings").text_style(egui::TextStyle::Name("Section".into())));
                                 },
                                 |ui| {
                                     ui.label(

@@ -6,6 +6,7 @@ use egui::{
 use std::sync::Arc;
 
 const GEIST_REGULAR_TTF: &[u8] = include_bytes!("../../assets/fonts/Geist-Regular.ttf");
+const GEIST_SEMIBOLD_TTF: &[u8] = include_bytes!("../../assets/fonts/Geist-SemiBold.ttf");
 
 /// Tokyo Night dark palette tokens and Agora-inspired light counterparts.
 pub mod tokens {
@@ -179,30 +180,43 @@ pub fn install_theme_and_styles(ctx: &egui::Context) {
     ctx.all_styles_mut(configure_style);
 }
 
+fn semibold_family() -> FontFamily {
+    FontFamily::Name("geist-semibold".into())
+}
+
 fn install_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
     fonts.font_data.insert(
         "geist-regular".to_owned(),
         Arc::new(FontData::from_static(GEIST_REGULAR_TTF)),
     );
-    fonts
-        .families
-        .entry(FontFamily::Proportional)
-        .or_default()
-        .insert(0, "geist-regular".to_owned());
+    fonts.font_data.insert(
+        "geist-semibold".to_owned(),
+        Arc::new(FontData::from_static(GEIST_SEMIBOLD_TTF)),
+    );
+
+    let proportional = fonts.families.entry(FontFamily::Proportional).or_default();
+    proportional.insert(0, "geist-regular".to_owned());
+
+    let mut semibold = proportional.clone();
+    semibold.insert(0, "geist-semibold".to_owned());
+    fonts.families.insert(semibold_family(), semibold);
+
     ctx.set_fonts(fonts);
 }
 
 fn configure_style(style: &mut Style) {
+    let semibold = semibold_family();
     style.text_styles = [
+        (TextStyle::Heading, FontId::new(32.0, semibold.clone())),
         (
-            TextStyle::Heading,
-            FontId::new(26.0, FontFamily::Proportional),
+            TextStyle::Name("Section".into()),
+            FontId::new(20.0, semibold),
         ),
-        (TextStyle::Body, FontId::new(15.5, FontFamily::Proportional)),
+        (TextStyle::Body, FontId::new(16.0, FontFamily::Proportional)),
         (
             TextStyle::Button,
-            FontId::new(15.0, FontFamily::Proportional),
+            FontId::new(15.5, FontFamily::Proportional),
         ),
         (
             TextStyle::Monospace,

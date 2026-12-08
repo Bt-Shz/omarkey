@@ -825,7 +825,10 @@ fn draw_chip(ui: &mut Ui, label: &str, bg: Color32, fg: Color32) -> egui::Respon
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::symmetric(8, 2))
         .show(ui, |ui| {
-            ui.label(RichText::new(label).small().strong().color(fg));
+            ui.add(
+                egui::Label::new(RichText::new(label).small().strong().color(fg))
+                    .wrap_mode(egui::TextWrapMode::Extend),
+            );
         })
         .response
 }

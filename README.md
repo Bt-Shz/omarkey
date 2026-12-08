@@ -21,6 +21,8 @@ In **Devices**, select your real keyboard and choose **Edit keyboard**. Assign a
 - The header omits branding and the duplicate keyboard picker; device selection lives in **Devices**. Tab selection glides over 160 ms while the new workspace fades in. **More options → Reduce motion** disables these transitions for the session.
 - Four focused tabs: **Keyboard**, **Layers**, **Devices**, and **Test**. Help, appearance, draft saving, and undo live in **More options** (`⋯`).
 - Clickable physical keycaps open a searchable assignment dialog. Geist typography, centered pill navigation, and a Tokyo Night default with an optional light appearance keep the workspace uncluttered.
+- Larger Geist Semibold page and section headings separate titles from supporting text. The key tester uses a filled, icon-led **Start testing** control.
+- **View layer**, above the keyboard on the right, switches between **Normal keys** and your named layers. The diagram shows that layer's overrides and inherited normal remaps; edits and the list below follow the selected layer. Selecting a layer only previews the draft; it does not activate a hold on your physical keyboard.
 - Ordinary key and modifier reassignment (**Normal** remapping) is primary; no layer is needed.
 - Optional named momentary hold layers on any safe key, with **ESDF**, **Vim** (HJKL), and **WASD** presets.
 - Searchable output picker, **Undo**, and **Restore** actions for draft edits.
@@ -71,7 +73,7 @@ cargo run --bin omarchy-keylayers
 
 ### Example: make Caps Lock act as Left Ctrl
 
-1. Stay in the **Keyboard** tab with normal remapping active (no layer needed).
+1. Stay in the **Keyboard** tab with **View layer → Normal keys** selected (no layer needed).
 2. Click **Caps Lock** in the keyboard diagram.
 3. In the assignment dialog, search `ctrl` and select **Left Ctrl**. The dialog closes after a successful assignment. Modifier outputs are sided (`Left`/`Right` Ctrl, Shift, Alt, and Meta/Super are distinct).
 4. Press **Ctrl+Z** or choose **More options → Undo** to reverse an edit. The trash icon beside a remap restores its original behavior. Your actual keyboard does not change until you apply.

@@ -324,7 +324,6 @@ impl KeylayersApp {
     }
 
     pub(super) fn draw_keyboard_page(&mut self, ui: &mut Ui) {
-        self.active_layer = 0;
         let available = ui.available_rect_before_wrap();
         let width = available.width().min(1120.0);
         let rect = egui::Rect::from_min_size(
@@ -346,6 +345,38 @@ impl KeylayersApp {
             }
             let device = self.selected_device();
             let (layout, _) = effective_layout(device.as_ref(), &self.preferences, self.demo);
+            let layers = self
+                .current_assignment()
+                .map(|a| a.profile.layers.clone())
+                .unwrap_or_default();
+            self.active_layer = self.active_layer.min(layers.len());
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let selected = self.active_layer.checked_sub(1).and_then(|i| layers.get(i));
+                    let response = egui::ComboBox::from_id_salt("keyboard_layer_selector")
+                        .selected_text(selected.map_or("Normal keys", |layer| layer.name.as_str()))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.active_layer, 0, "Normal keys");
+                            for (index, layer) in layers.iter().enumerate() {
+                                ui.selectable_value(&mut self.active_layer, index + 1, &layer.name);
+                            }
+                        })
+                        .response;
+                    response
+                        .widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, "View layer"));
+                    ui.weak("View layer");
+                });
+            });
+            if let Some(layer) = self.active_layer.checked_sub(1).and_then(|i| layers.get(i)) {
+                ui.horizontal_wrapped(|ui| {
+                    ui.weak(format!("Editing {}", layer.name));
+                    if !layer.hold.is_empty() {
+                        key_chip(ui, &format!("Hold {}", key_name(&layer.hold)));
+                    }
+                    ui.weak("Other keys inherit Normal keys. Preview only until applied.");
+                });
+            }
+            ui.add_space(12.0);
             ScrollArea::vertical()
                 .id_salt("keyboard_workspace_scroll")
                 .show(ui, |ui| {
@@ -355,15 +386,34 @@ impl KeylayersApp {
                     ui.add_space(28.0);
                     let mappings = self
                         .current_assignment()
-                        .map(|a| a.profile.mappings.clone())
+                        .map(|a| {
+                            self.active_layer
+                                .checked_sub(1)
+                                .and_then(|i| a.profile.layers.get(i))
+                                .map_or_else(
+                                    || a.profile.mappings.clone(),
+                                    |layer| layer.mappings.clone(),
+                                )
+                        })
                         .unwrap_or_default();
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Key remaps").strong());
+                        ui.label(
+                            RichText::new(if self.active_layer == 0 {
+                                "Key remaps"
+                            } else {
+                                "Layer overrides"
+                            })
+                            .text_style(TextStyle::Name("Section".into())),
+                        );
                         ui.weak(mappings.len().to_string());
                     });
                     ui.add_space(10.0);
                     if mappings.is_empty() {
-                        ui.weak("No remaps yet. Pick any key above.");
+                        ui.weak(if self.active_layer == 0 {
+                            "No remaps yet. Pick any key above."
+                        } else {
+                            "No overrides yet. Keys inherit Normal keys."
+                        });
                     }
                     for (source, output) in &mappings {
                         ui.push_id(("remap_row", source), |ui| {
@@ -413,26 +463,24 @@ impl KeylayersApp {
     }
 
     pub(super) fn draw_test_page(&mut self, ui: &mut Ui) {
-        ui.horizontal_wrapped(|ui| {
-            ui.vertical(|ui| {
-                ui.heading("Test your keys");
-                ui.weak("See the input this window receives.");
-            });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .button(if self.tester_active {
-                        "Stop testing"
-                    } else {
-                        "Start testing"
-                    })
-                    .clicked()
-                {
-                    self.tester_active = !self.tester_active;
-                    self.live_keys.clear();
-                    self.last_tested_key = None;
-                }
-            });
-        });
+        ScrollArea::vertical().id_salt("test_workspace_scroll").show(ui, |ui| {
+        if ui.available_width() >= 680.0 {
+            egui::Sides::new().show(
+                ui,
+                |ui| {
+                    ui.vertical(|ui| {
+                        ui.heading("Test your keys");
+                        ui.weak("See the input this window receives.");
+                    });
+                },
+                |ui| self.draw_test_toggle(ui),
+            );
+        } else {
+            ui.heading("Test your keys");
+            ui.weak("See the input this window receives.");
+            ui.add_space(12.0);
+            self.draw_test_toggle(ui);
+        }
         ui.add_space(24.0);
         if self.tester_active {
             ui.horizontal_wrapped(|ui| {
@@ -449,7 +497,6 @@ impl KeylayersApp {
         ui.add_space(20.0);
         let device = self.selected_device();
         let (layout, _) = effective_layout(device.as_ref(), &self.preferences, self.demo);
-        ScrollArea::vertical().id_salt("test_workspace_scroll").show(ui, |ui| {
             show_keyboard_canvas(ui, CanvasState { layout, profile: None, active_layer: 0,
                 selected_key: &mut self.selected_key, live_keys: &self.live_keys, tester_active: self.tester_active });
             ui.add_space(18.0);
@@ -457,6 +504,58 @@ impl KeylayersApp {
             ui.weak("Live input after system remapping. Draft edits are not simulated; input is not device-specific.");
             if self.tester_active && !self.tester_focused { ui.label("Focus this window to test keys."); }
         });
+    }
+
+    fn draw_test_toggle(&mut self, ui: &mut Ui) {
+        let label = if self.tester_active {
+            "Stop testing"
+        } else {
+            "Start testing"
+        };
+        let font = TextStyle::Button.resolve(ui.style());
+        let width = ui
+            .painter()
+            .layout_no_wrap(label.into(), font.clone(), ui.visuals().text_color())
+            .size()
+            .x
+            + 70.0;
+        let button = if self.tester_active {
+            egui::Button::new("")
+        } else {
+            primary_button(ui, "")
+        };
+        let response = ui.add(button.corner_radius(22).min_size(Vec2::new(width, 44.0)));
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+        let color = if self.tester_active {
+            ui.visuals().text_color()
+        } else {
+            ui.visuals().selection.stroke.color
+        };
+        icons::draw(
+            ui.painter(),
+            egui::Rect::from_center_size(
+                egui::pos2(response.rect.left() + 23.0, response.rect.center().y),
+                Vec2::splat(18.0),
+            ),
+            if self.tester_active {
+                Icon::Close
+            } else {
+                Icon::Test
+            },
+            color,
+        );
+        ui.painter().text(
+            egui::pos2(response.rect.left() + 46.0, response.rect.center().y),
+            Align2::LEFT_CENTER,
+            label,
+            font,
+            color,
+        );
+        if response.clicked() {
+            self.tester_active = !self.tester_active;
+            self.live_keys.clear();
+            self.last_tested_key = None;
+        }
     }
 
     pub(super) fn draw_assignment_dialog(&mut self, ui: &mut Ui) {
@@ -533,17 +632,49 @@ impl KeylayersApp {
                 }
             })
             .cloned();
+        let inherited = self.active_layer > 0 && current.is_none();
+        let effective = current.clone().or_else(|| {
+            inherited
+                .then(|| {
+                    self.current_assignment()
+                        .and_then(|a| a.profile.mappings.get(&self.selected_key))
+                        .cloned()
+                })
+                .flatten()
+        });
+        if let Some(layer) = self
+            .active_layer
+            .checked_sub(1)
+            .and_then(|i| self.current_assignment()?.profile.layers.get(i))
+        {
+            ui.weak(format!("Layer: {}", layer.name));
+        }
         ui.add_space(12.0);
         ui.horizontal_wrapped(|ui| {
-            ui.weak("Send");
+            ui.weak(if inherited {
+                "Inherits Normal keys"
+            } else {
+                "Send"
+            });
             key_chip(
                 ui,
-                &current
+                &effective
                     .as_deref()
                     .map(key_name)
-                    .unwrap_or_else(|| "Original key".into()),
+                    .unwrap_or_else(|| key_name(&self.selected_key)),
             );
-            if current.is_some() && icon_button(ui, Icon::Undo, "Restore original").clicked() {
+            if current.is_some()
+                && icon_button(
+                    ui,
+                    Icon::Undo,
+                    if self.active_layer > 0 {
+                        "Use Normal keys"
+                    } else {
+                        "Restore original"
+                    },
+                )
+                .clicked()
+            {
                 self.restore_selected_key();
             }
         });

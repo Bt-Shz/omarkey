@@ -2,6 +2,7 @@
 
 ## 0.1.0
 
+- Added a Keyboard layer selector with matching diagram and override edits, larger Geist Semibold headings, and a primary icon-led Start testing button with a responsive header.
 - Centered the tabs and keyboard workspace, removed header branding and the duplicate device picker, added finite tab transitions with reduced motion, and switched the default appearance to Tokyo Night with Geist typography.
 - Bound Hyprland diagnostics by time and output size, reject non-regular/oversized profile imports, and provide actionable errors for outdated installed helpers.
 - Reorganized the GUI into focused Keyboard, Layers, Devices, and Test workspaces with Agora-inspired pill navigation, Inter typography, vector icons, light/dark appearances, assignment dialogs, and device details shown on demand.

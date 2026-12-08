@@ -235,6 +235,110 @@ fn tabs_and_fullsize_layout_settle_with_strict_accessibility() {
 }
 
 #[test]
+fn keyboard_layer_selector_previews_and_edits_the_selected_map() {
+    for size in [egui::vec2(1280.0, 820.0), egui::vec2(800.0, 600.0)] {
+        let mut harness = build_harness(size, 1.0, false);
+        harness.state_mut().config.assignments[0].profile.layers = vec![
+            omarchy_keylayers::Layer {
+                id: "navigation".into(),
+                name: "Navigation".into(),
+                hold: "leftalt".into(),
+                mappings: BTreeMap::from([("f".into(), "right".into())]),
+            },
+            omarchy_keylayers::Layer {
+                id: "symbols".into(),
+                name: "Symbols".into(),
+                hold: "leftmeta".into(),
+                mappings: BTreeMap::from([("f".into(), "equal".into())]),
+            },
+        ];
+        settle(&mut harness);
+        let config = harness.state().config.clone();
+        harness
+            .get_by_role_and_label(Role::ComboBox, "View layer")
+            .click();
+        settle(&mut harness);
+        harness.get_by_label("Navigation").click();
+        settle(&mut harness);
+        assert_eq!(harness.state().active_layer, 1);
+        assert!(
+            harness
+                .query_by_label_contains("Keycap F: sends Right")
+                .is_some()
+        );
+        assert!(
+            harness
+                .query_by_label_contains("Keycap Caps Lock: inherits normal remap")
+                .is_some()
+        );
+        assert!(harness.query_by_label("Layer overrides").is_some());
+        assert_eq!(
+            harness.state().config,
+            config,
+            "Preview must not edit the draft"
+        );
+        harness
+            .get_by_label_contains("Keycap Caps Lock:")
+            .scroll_to_me();
+        settle(&mut harness);
+        harness.get_by_label_contains("Keycap Caps Lock:").click();
+        settle(&mut harness);
+        assert!(harness.query_by_label("Inherits Normal keys").is_some());
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Label, "Left Ctrl")
+                .is_some()
+        );
+        assert!(harness.query_by_label("Use Normal keys").is_none());
+        harness.get_by_label("Close key picker").click();
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::ComboBox, "View layer")
+            .click();
+        settle(&mut harness);
+        harness.get_by_label("Symbols").click();
+        settle(&mut harness);
+        assert_eq!(harness.state().active_layer, 2);
+        assert!(
+            harness
+                .query_by_label_contains("Keycap F: sends Equal (=)")
+                .is_some()
+        );
+        harness.get_by_label_contains("Keycap F:").scroll_to_me();
+        settle(&mut harness);
+        harness.get_by_label_contains("Keycap F:").click();
+        settle(&mut harness);
+        harness.state_mut().assign_selected_key_output("up");
+        assert_eq!(
+            harness.state().config.assignments[0].profile.layers[1].mappings["f"],
+            "up"
+        );
+        assert_eq!(
+            harness.state().config.assignments[0].profile.layers[0],
+            config.assignments[0].profile.layers[0]
+        );
+        assert_eq!(
+            harness.state().config.assignments[0].profile.mappings,
+            config.assignments[0].profile.mappings
+        );
+        harness.get_by_label("Close key picker").click();
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::ComboBox, "View layer")
+            .click();
+        settle(&mut harness);
+        harness.get_by_label("Normal keys").click();
+        settle(&mut harness);
+        assert_eq!(harness.state().active_layer, 0);
+        assert!(
+            harness
+                .query_by_label_contains("Keycap F: unchanged")
+                .is_some()
+        );
+    }
+}
+
+#[test]
 fn navigation_and_keyboard_are_centered_without_duplicate_controls() {
     for size in [egui::vec2(1280.0, 820.0), egui::vec2(800.0, 600.0)] {
         let mut harness = build_harness(size, 1.0, false);
@@ -600,6 +704,13 @@ fn render_for_review() {
     save_review_png(&mut wide, &out_dir, "layers-light-1280x820.png");
     set_app_theme(&mut wide, AppTheme::Dark);
     save_review_png(&mut wide, &out_dir, "layers-dark-1280x820.png");
+    wide.get_by_role_and_label(Role::Button, "Keyboard").click();
+    settle(&mut wide);
+    wide.get_by_role_and_label(Role::ComboBox, "View layer")
+        .click();
+    settle(&mut wide);
+    wide.get_by_label("ESDF navigation").click();
+    save_review_png(&mut wide, &out_dir, "keyboard-layer-dark-1280x820.png");
 
     min_win
         .get_by_role_and_label(Role::Button, "Layers")
@@ -641,6 +752,7 @@ fn render_for_review() {
     set_app_theme(&mut wide, AppTheme::Light);
     wide.get_by_role_and_label(Role::Button, "Test").click();
     settle(&mut wide);
+    save_review_png(&mut wide, &out_dir, "test-ready-light-1280x820.png");
     wide.get_by_label("Start testing").click();
     settle(&mut wide);
     wide.key_press(egui::Key::A);
@@ -650,6 +762,7 @@ fn render_for_review() {
 
     min_win.get_by_role_and_label(Role::Button, "Test").click();
     settle(&mut min_win);
+    save_review_png(&mut min_win, &out_dir, "test-ready-dark-800x600.png");
     min_win.get_by_label("Start testing").click();
     settle(&mut min_win);
     min_win.key_press(egui::Key::A);
@@ -677,6 +790,14 @@ fn render_for_review() {
         &mut zoom_min,
         &out_dir,
         "assignment-dark-800x600-zoom150.png",
+    );
+    zoom_min.get_by_label("Close key picker").click();
+    settle(&mut zoom_min);
+    zoom_min.get_by_role_and_label(Role::Button, "Test").click();
+    save_review_png(
+        &mut zoom_min,
+        &out_dir,
+        "test-ready-dark-800x600-zoom150.png",
     );
 
     let mut hidpi_min = build_harness(egui::vec2(800.0, 600.0), 1.5, true);

@@ -70,9 +70,9 @@ cargo test --bin omarchy-keylayers gui::visual_tests::render_for_review -- --ign
 python scripts/integration.py --require
 ```
 
-The check script covers formatting, Rust and headless interaction tests, strict Clippy, optimized build, and plugin validation. CLI smoke uses isolated drafts, including oversized files and FIFOs. Hyprland probes are bounded to five seconds and 1 MiB of stdout. The ignored render test produces 25 PNGs in `target/gui-review-tokyo/`: light/dark, full-size and small diagrams, assignment and layer dialogs, separate workspaces, and 150% zoom/HiDPI. Inspect these images; accessibility checks stay enabled. Backend integration uses isolated user/mount namespaces and mocked service boundaries, with a pinned real keyd parser/engine fixture.
+The check script covers formatting, Rust and headless interaction tests, strict Clippy, optimized build, and plugin validation. CLI smoke uses isolated drafts, including oversized files and FIFOs. Hyprland probes are bounded to five seconds and 1 MiB of stdout. The ignored render test produces 29 PNGs in `target/gui-review-tokyo/`: light/dark, full-size and small diagrams, assignment and layer dialogs, Keyboard layer preview, tester controls, separate workspaces, and 150% zoom/HiDPI. Inspect these images; accessibility checks stay enabled. Backend integration uses isolated user/mount namespaces and mocked service boundaries, with a pinned real keyd parser/engine fixture.
 
-Readiness checkpoint: 70 Rust tests, 32 isolated integration tests, strict Clippy, CLI smoke, rendering, and native packaging passed locally. Verify the packaged helper reports package `0.1.0`, format `3`, GUI protocol `1`. The currently installed legacy helper lacks the latter probes; real activation requires reinstalling the freshly built package. Live hardware/authentication release gates below remain outstanding.
+Readiness checkpoint: 71 Rust tests, 32 isolated integration tests, strict Clippy, CLI smoke, rendering, and native packaging passed locally. Verify the packaged helper reports package `0.1.0`, format `3`, GUI protocol `1`. The currently installed legacy helper lacks the latter probes; real activation requires reinstalling the freshly built package. Live hardware/authentication release gates below remain outstanding.
 
 ## Remaining release gates
 

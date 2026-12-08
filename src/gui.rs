@@ -122,6 +122,9 @@ pub struct KeylayersApp {
     active_layer: usize,
     selected_key: String,
     assignment_popup_open: bool,
+    reduce_motion: bool,
+    transition_tab: Tab,
+    transition_started: Option<f64>,
 
     output_search: String,
     output_category: KeyCategory,
@@ -181,7 +184,7 @@ impl KeylayersApp {
         backend: Arc<dyn Backend>,
     ) -> Self {
         install_theme_and_styles(&cc.egui_ctx);
-        let theme = AppTheme::Light;
+        let theme = AppTheme::Dark;
         cc.egui_ctx.set_theme(theme.to_egui());
 
         let (worker_tx, worker_rx) = mpsc::channel();
@@ -207,6 +210,9 @@ impl KeylayersApp {
             active_layer: 0,
             selected_key: "capslock".into(),
             assignment_popup_open: false,
+            reduce_motion: false,
+            transition_tab: Tab::Keyboard,
+            transition_started: None,
             output_search: String::new(),
             output_category: KeyCategory::All,
             all_outputs: all_key_choices(),
@@ -1495,6 +1501,28 @@ impl KeylayersApp {
 
     // ---- UI rendering ----
 
+    fn workspace_opacity(&mut self, ctx: &egui::Context) -> f32 {
+        let now = ctx.input(|input| input.time);
+        if self.transition_tab != self.tab {
+            self.transition_tab = self.tab;
+            self.transition_started = Some(now);
+        }
+        if self.reduce_motion {
+            self.transition_started = None;
+            return 1.0;
+        }
+        let Some(started) = self.transition_started else {
+            return 1.0;
+        };
+        let progress = ((now - started) / 0.16).clamp(0.0, 1.0) as f32;
+        if progress >= 1.0 {
+            self.transition_started = None;
+            return 1.0;
+        }
+        ctx.request_repaint_after(Duration::from_millis(16));
+        0.05 + 0.95 * progress * progress * (3.0 - 2.0 * progress)
+    }
+
     fn draw_keyboard_canvas_section(&mut self, ui: &mut Ui, layout: LayoutKind) -> bool {
         let profile = self.selected_device_id.as_ref().and_then(|id| {
             self.config
@@ -1593,7 +1621,9 @@ impl eframe::App for KeylayersApp {
                 .show(ui, |ui| self.draw_shell_status(ui));
         });
 
+        let opacity = self.workspace_opacity(&ctx);
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(ui.visuals().panel_fill).inner_margin(egui::Margin::symmetric(32, 24))).show(ui, |ui| {
+            ui.set_opacity(opacity);
             if let Some(err) = &self.startup_error {
                 ui.label(
                     RichText::new("Startup configuration error — editing disabled to protect saved drafts:")
@@ -1858,6 +1888,8 @@ mod tests {
             "Creation form must be on demand"
         );
         harness.get_by_label("Add layer").click();
+        harness.run();
+        harness.get_by_label("Use ESDF").scroll_to_me();
         harness.run();
         harness.get_by_label("Use ESDF").click();
         harness.run();

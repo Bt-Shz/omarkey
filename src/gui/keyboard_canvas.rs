@@ -44,7 +44,11 @@ pub fn show_keyboard_canvas(ui: &mut Ui, state: CanvasState<'_>) -> bool {
     let needs_hscroll = board_size.x > avail_w + 1.0;
 
     let mut draw_board = |ui: &mut Ui| {
-        let (board_rect, _) = ui.allocate_exact_size(board_size, Sense::hover());
+        let (space, _) = ui.allocate_exact_size(
+            Vec2::new(avail_w.max(board_size.x), board_size.y),
+            Sense::hover(),
+        );
+        let board_rect = Rect::from_center_size(space.center(), board_size);
         let painter = ui.painter();
 
         painter.rect(
@@ -265,6 +269,7 @@ pub fn show_keyboard_canvas(ui: &mut Ui, state: CanvasState<'_>) -> bool {
     if has_mapped || has_hold || state.tester_active || needs_hscroll {
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
+            ui.add_space(((avail_w - board_size.x) * 0.5).max(0.0));
             ui.spacing_mut().item_spacing.x = 14.0;
             if has_mapped {
                 quiet_legend_item(ui, "Remapped", palette.remapped_stroke);

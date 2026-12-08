@@ -9,53 +9,129 @@ use egui::{
 };
 use omarchy_keylayers::valid_source;
 
-fn tab(ui: &mut Ui, icon: Icon, label: &str, selected: bool) -> bool {
-    let font = TextStyle::Button.resolve(ui.style());
-    let text = ui
-        .painter()
-        .layout_no_wrap(label.into(), font, ui.visuals().text_color());
-    let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(text.size().x + 46.0, 36.0), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
-    if selected || response.hovered() || response.has_focus() {
-        ui.painter().rect(
-            rect,
-            CornerRadius::same(18),
-            if selected {
-                ui.visuals().window_fill
-            } else {
-                ui.visuals().faint_bg_color
-            },
-            if selected || response.has_focus() {
-                Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color)
-            } else {
-                Stroke::NONE
-            },
-            StrokeKind::Inside,
-        );
-    }
-    let color = if selected {
-        ui.visuals().text_color()
-    } else {
-        ui.visuals().weak_text_color()
-    };
-    icons::draw(
-        ui.painter(),
-        egui::Rect::from_center_size(
-            egui::pos2(rect.left() + 19.0, rect.center().y),
-            Vec2::splat(17.0),
-        ),
-        icon,
-        color,
-    );
-    ui.painter().text(
-        egui::pos2(rect.left() + 34.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        label,
-        TextStyle::Button.resolve(ui.style()),
-        color,
-    );
-    response.clicked()
+const TABS: [(Tab, Icon, &str); 4] = [
+    (Tab::Keyboard, Icon::Keyboard, "Keyboard"),
+    (Tab::Layers, Icon::Layers, "Layers"),
+    (Tab::Devices, Icon::Devices, "Devices"),
+    (Tab::Test, Icon::Test, "Test"),
+];
+
+fn navigation_width(ui: &Ui) -> f32 {
+    TABS.iter()
+        .map(|(_, _, label)| {
+            ui.painter()
+                .layout_no_wrap(
+                    (*label).into(),
+                    TextStyle::Button.resolve(ui.style()),
+                    ui.visuals().text_color(),
+                )
+                .size()
+                .x
+                + 46.0
+        })
+        .sum::<f32>()
+        + 11.0
+}
+
+fn navigation(ui: &mut Ui, selected: Tab, reduced: bool) -> Option<Tab> {
+    let mut next = None;
+    Frame::new()
+        .fill(ui.visuals().faint_bg_color)
+        .corner_radius(24)
+        .inner_margin(4)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 1.0;
+                let fill = ui.painter().add(egui::Shape::Noop);
+                let outline = ui.painter().add(egui::Shape::Noop);
+                let mut target = None;
+                for (value, icon, label) in TABS {
+                    let font = TextStyle::Button.resolve(ui.style());
+                    let text =
+                        ui.painter()
+                            .layout_no_wrap(label.into(), font, ui.visuals().text_color());
+                    let (rect, response) = ui
+                        .allocate_exact_size(Vec2::new(text.size().x + 46.0, 36.0), Sense::click());
+                    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+                    if value == selected {
+                        target = Some(rect);
+                    } else if response.hovered() {
+                        ui.painter().rect_filled(
+                            rect,
+                            CornerRadius::same(18),
+                            ui.visuals().widgets.hovered.weak_bg_fill,
+                        );
+                    }
+                    if response.has_focus() {
+                        ui.painter().rect_stroke(
+                            rect,
+                            CornerRadius::same(18),
+                            Stroke::new(2.0, ui.visuals().selection.stroke.color),
+                            StrokeKind::Inside,
+                        );
+                    }
+                    let color = if value == selected {
+                        ui.visuals().text_color()
+                    } else {
+                        ui.visuals().weak_text_color()
+                    };
+                    icons::draw(
+                        ui.painter(),
+                        egui::Rect::from_center_size(
+                            egui::pos2(rect.left() + 19.0, rect.center().y),
+                            Vec2::splat(17.0),
+                        ),
+                        icon,
+                        color,
+                    );
+                    ui.painter().text(
+                        egui::pos2(rect.left() + 34.0, rect.center().y),
+                        Align2::LEFT_CENTER,
+                        label,
+                        TextStyle::Button.resolve(ui.style()),
+                        color,
+                    );
+                    if response.clicked() {
+                        next = Some(value);
+                    }
+                }
+                if let Some(target) = target {
+                    let duration = if reduced { 0.0 } else { 0.16 };
+                    let x = ui.ctx().animate_value_with_time(
+                        ui.scope_id().with("tab_pill_x"),
+                        target.left(),
+                        duration,
+                    );
+                    let width = ui.ctx().animate_value_with_time(
+                        ui.scope_id().with("tab_pill_width"),
+                        target.width(),
+                        duration,
+                    );
+                    let rect = egui::Rect::from_min_size(
+                        egui::pos2(x, target.top()),
+                        Vec2::new(width, target.height()),
+                    );
+                    ui.painter().set(
+                        fill,
+                        egui::Shape::rect_filled(
+                            rect,
+                            CornerRadius::same(18),
+                            ui.visuals().window_fill,
+                        ),
+                    );
+                    ui.painter().set(
+                        outline,
+                        egui::Shape::rect_stroke(
+                            rect,
+                            CornerRadius::same(18),
+                            Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color),
+                            StrokeKind::Inside,
+                        ),
+                    );
+                }
+            });
+        });
+    next
 }
 
 pub(super) fn key_chip(ui: &mut Ui, text: &str) {
@@ -74,46 +150,30 @@ pub(super) fn key_chip(ui: &mut Ui, text: &str) {
 
 impl KeylayersApp {
     pub(super) fn draw_shell_header(&mut self, ui: &mut Ui) {
-        let width = ui.available_width();
-        let mut next_tab = self.tab;
-        let brand = |ui: &mut Ui| {
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
-            icons::draw(
-                ui.painter(),
-                rect,
-                Icon::Keyboard,
+        let nav_width = navigation_width(ui);
+        let action_width = ui
+            .painter()
+            .layout_no_wrap(
+                "Review changes".into(),
+                TextStyle::Button.resolve(ui.style()),
                 ui.visuals().text_color(),
-            );
-            ui.label(RichText::new("Keyboard Studio").size(18.0).strong());
-            if self.demo {
-                ui.label(
-                    RichText::new("Demo")
-                        .small()
-                        .color(ui.visuals().weak_text_color()),
-                );
-            }
-        };
-        let mut nav = |ui: &mut Ui| {
-            Frame::new()
-                .fill(ui.visuals().faint_bg_color)
-                .corner_radius(24)
-                .inner_margin(4)
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 1.0;
-                        for (value, icon, label) in [
-                            (Tab::Keyboard, Icon::Keyboard, "Keyboard"),
-                            (Tab::Layers, Icon::Layers, "Layers"),
-                            (Tab::Devices, Icon::Devices, "Devices"),
-                            (Tab::Test, Icon::Test, "Test"),
-                        ] {
-                            if tab(ui, icon, label, next_tab == value) {
-                                next_tab = value;
-                            }
-                        }
-                    });
-                });
-        };
+            )
+            .size()
+            .x
+            + ui.spacing().button_padding.x * 2.0
+            + 64.0;
+        let single_row = ui.available_width() >= nav_width + action_width * 2.0 + 16.0;
+        let (row, _) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::hover());
+        let nav_rect = egui::Rect::from_center_size(row.center(), Vec2::new(nav_width, 44.0));
+        let next_tab = ui
+            .scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(nav_rect)
+                    .layout(Layout::left_to_right(Align::Center)),
+                |ui| navigation(ui, self.tab, self.reduce_motion),
+            )
+            .inner;
         let mut review = false;
         let mut save = false;
         let mut undo = false;
@@ -159,6 +219,14 @@ impl KeylayersApp {
                     theme = true;
                     ui.close();
                 }
+                if ui
+                    .checkbox(&mut self.reduce_motion, "Reduce motion")
+                    .changed()
+                {
+                    let duration = if self.reduce_motion { 0.0 } else { 0.16 };
+                    ui.ctx()
+                        .all_styles_mut(|style| style.animation_time = duration);
+                }
                 if ui.button("Help & recovery").clicked() {
                     help = true;
                     ui.close();
@@ -171,24 +239,30 @@ impl KeylayersApp {
                 review = true;
             }
         };
-        if width >= 1070.0 {
-            egui::Sides::new().show(
-                ui,
-                |ui| {
-                    brand(ui);
-                    ui.add_space(20.0);
-                    nav(ui);
-                },
+
+        if single_row {
+            let action_rect = egui::Rect::from_min_max(
+                egui::pos2(row.right() - action_width, row.top()),
+                row.max,
+            );
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(action_rect)
+                    .layout(Layout::right_to_left(Align::Center)),
                 |ui| actions(ui),
             );
         } else {
-            egui::Sides::new().show(ui, |ui| brand(ui), |ui| actions(ui));
-            ui.add_space(14.0);
-            ui.horizontal_wrapped(|ui| {
-                nav(ui);
-            });
+            ui.add_space(8.0);
+            let (actions_rect, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::hover());
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(actions_rect)
+                    .layout(Layout::right_to_left(Align::Center)),
+                |ui| actions(ui),
+            );
         }
-        if next_tab != self.tab {
+        if let Some(next_tab) = next_tab.filter(|tab| *tab != self.tab) {
             self.tab = next_tab;
             self.tester_active = false;
             self.live_keys.clear();
@@ -196,6 +270,7 @@ impl KeylayersApp {
             if matches!(next_tab, Tab::Keyboard | Tab::Test) {
                 self.active_layer = 0;
             }
+            ui.ctx().request_repaint();
         }
         if review {
             self.trigger_review(ui.ctx());
@@ -248,129 +323,93 @@ impl KeylayersApp {
         });
     }
 
-    fn device_picker(&mut self, ui: &mut Ui) {
-        let devices = self.devices_view();
-        let selected = self.selected_device();
-        let mut choose = None;
-        let response = egui::ComboBox::from_id_salt("workspace_device")
-            .selected_text(
-                selected
-                    .as_ref()
-                    .map(|d| d.name.as_str())
-                    .unwrap_or("Choose keyboard"),
-            )
-            .width(260.0)
-            .truncate()
-            .show_ui(ui, |ui| {
-                for device in &devices {
-                    if ui
-                        .selectable_label(
-                            selected
-                                .as_ref()
-                                .is_some_and(|d| d.fingerprint == device.fingerprint),
-                            &device.name,
-                        )
-                        .clicked()
-                    {
-                        choose = Some(device.clone());
-                    }
-                }
-            })
-            .response;
-        response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, "Keyboard device"));
-        if let Some(device) = choose {
-            self.select_device(&device);
-        }
-    }
-
     pub(super) fn draw_keyboard_page(&mut self, ui: &mut Ui) {
         self.active_layer = 0;
-        if ui.available_width() >= 820.0 {
-            egui::Sides::new().show(
-                ui,
-                |ui| {
-                    ui.vertical(|ui| {
-                        ui.heading("Make it your keyboard");
-                        ui.weak("Select a key to change what it sends.");
-                    });
-                },
-                |ui| self.device_picker(ui),
-            );
-        } else {
-            ui.heading("Make it your keyboard");
-            ui.weak("Select a key to change what it sends.");
-            ui.add_space(10.0);
-            self.device_picker(ui);
-        }
-        ui.add_space(28.0);
-        if self.selected_device_id.is_none() {
-            ui.heading("Connect a keyboard");
-            if ui.button("Open Devices").clicked() {
-                self.tab = Tab::Devices;
-            }
-            return;
-        }
-        let device = self.selected_device();
-        let (layout, _) = effective_layout(device.as_ref(), &self.preferences, self.demo);
-        ScrollArea::vertical()
-            .id_salt("keyboard_workspace_scroll")
-            .show(ui, |ui| {
-                if self.draw_keyboard_canvas_section(ui, layout) {
-                    self.assignment_popup_open = true;
-                }
-                ui.add_space(28.0);
-                let mappings = self
-                    .current_assignment()
-                    .map(|a| a.profile.mappings.clone())
-                    .unwrap_or_default();
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Key remaps").strong());
-                    ui.weak(mappings.len().to_string());
-                });
-                ui.add_space(10.0);
-                if mappings.is_empty() {
-                    ui.weak("No remaps yet. Pick any key above.");
-                }
-                for (source, output) in &mappings {
-                    ui.push_id(("remap_row", source), |ui| {
-                        ui.add_space(8.0);
-                        ui.horizontal_wrapped(|ui| {
-                            key_chip(ui, &key_name(source));
-                            let (rect, _) =
-                                ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
-                            icons::draw(
-                                ui.painter(),
-                                rect,
-                                Icon::ArrowRight,
-                                ui.visuals().weak_text_color(),
-                            );
-                            key_chip(ui, &key_name(output));
-                            if icon_button(ui, Icon::Edit, &format!("Edit {}", key_name(source)))
-                                .clicked()
-                            {
-                                self.selected_key = source.clone();
-                                self.assignment_popup_open = true;
-                            }
-                            if ui
-                                .add_enabled_ui(!self.is_locked(), |ui| {
-                                    icon_button(
-                                        ui,
-                                        Icon::Trash,
-                                        &format!("Restore {}", key_name(source)),
-                                    )
-                                })
-                                .inner
-                                .clicked()
-                            {
-                                self.selected_key = source.clone();
-                                self.restore_selected_key();
-                            }
-                        });
-                        ui.add_space(8.0);
-                        ui.separator();
-                    });
-                }
+        let available = ui.available_rect_before_wrap();
+        let width = available.width().min(1120.0);
+        let rect = egui::Rect::from_min_size(
+            egui::pos2(available.center().x - width * 0.5, available.top()),
+            Vec2::new(width, available.height()),
+        );
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+            ui.vertical_centered(|ui| {
+                ui.heading("Make it your keyboard");
+                ui.weak("Select a key to change what it sends.");
             });
+            ui.add_space(28.0);
+            if self.selected_device_id.is_none() {
+                ui.heading("Connect a keyboard");
+                if ui.button("Open Devices").clicked() {
+                    self.tab = Tab::Devices;
+                }
+                return;
+            }
+            let device = self.selected_device();
+            let (layout, _) = effective_layout(device.as_ref(), &self.preferences, self.demo);
+            ScrollArea::vertical()
+                .id_salt("keyboard_workspace_scroll")
+                .show(ui, |ui| {
+                    if self.draw_keyboard_canvas_section(ui, layout) {
+                        self.assignment_popup_open = true;
+                    }
+                    ui.add_space(28.0);
+                    let mappings = self
+                        .current_assignment()
+                        .map(|a| a.profile.mappings.clone())
+                        .unwrap_or_default();
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Key remaps").strong());
+                        ui.weak(mappings.len().to_string());
+                    });
+                    ui.add_space(10.0);
+                    if mappings.is_empty() {
+                        ui.weak("No remaps yet. Pick any key above.");
+                    }
+                    for (source, output) in &mappings {
+                        ui.push_id(("remap_row", source), |ui| {
+                            ui.add_space(8.0);
+                            ui.horizontal_wrapped(|ui| {
+                                key_chip(ui, &key_name(source));
+                                let (rect, _) =
+                                    ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                                icons::draw(
+                                    ui.painter(),
+                                    rect,
+                                    Icon::ArrowRight,
+                                    ui.visuals().weak_text_color(),
+                                );
+                                key_chip(ui, &key_name(output));
+                                if icon_button(
+                                    ui,
+                                    Icon::Edit,
+                                    &format!("Edit {}", key_name(source)),
+                                )
+                                .clicked()
+                                {
+                                    self.selected_key = source.clone();
+                                    self.assignment_popup_open = true;
+                                }
+                                if ui
+                                    .add_enabled_ui(!self.is_locked(), |ui| {
+                                        icon_button(
+                                            ui,
+                                            Icon::Trash,
+                                            &format!("Restore {}", key_name(source)),
+                                        )
+                                    })
+                                    .inner
+                                    .clicked()
+                                {
+                                    self.selected_key = source.clone();
+                                    self.restore_selected_key();
+                                }
+                            });
+                            ui.add_space(8.0);
+                            ui.separator();
+                        });
+                    }
+                });
+        });
     }
 
     pub(super) fn draw_test_page(&mut self, ui: &mut Ui) {

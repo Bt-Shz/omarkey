@@ -83,7 +83,9 @@ fn build_harness(
     let mut builder = Harness::builder()
         .with_size(size)
         .with_pixels_per_point(pixels_per_point)
-        .with_theme(egui::Theme::Light)
+        .with_theme(egui::Theme::Dark)
+        .with_step_dt(1.0 / 60.0)
+        .with_max_steps(120)
         .with_accessibility_check(true)
         .with_render_cursor(false);
     if with_gpu {
@@ -147,8 +149,8 @@ fn synthetic_external_device() -> Device {
 fn theme_toggle_switches_dark_and_light_and_updates_ctx() {
     let mut harness = build_harness(egui::vec2(1280.0, 820.0), 1.0, false);
     settle(&mut harness);
-    assert_eq!(harness.state().theme, AppTheme::Light);
-    assert_eq!(harness.ctx.theme(), egui::Theme::Light);
+    assert_eq!(harness.state().theme, AppTheme::Dark);
+    assert_eq!(harness.ctx.theme(), egui::Theme::Dark);
 
     harness.get_by_label("More options").click();
     settle(&mut harness);
@@ -156,17 +158,17 @@ fn theme_toggle_switches_dark_and_light_and_updates_ctx() {
     assert!(harness.query_by_label_contains("Undo").is_some());
     assert!(harness.query_by_label("Help & recovery").is_some());
 
-    harness.get_by_label("Dark appearance").click();
-    settle(&mut harness);
-    assert_eq!(harness.state().theme, AppTheme::Dark);
-    assert_eq!(harness.ctx.theme(), egui::Theme::Dark);
-
-    harness.get_by_label("More options").click();
-    settle(&mut harness);
     harness.get_by_label("Light appearance").click();
     settle(&mut harness);
     assert_eq!(harness.state().theme, AppTheme::Light);
     assert_eq!(harness.ctx.theme(), egui::Theme::Light);
+
+    harness.get_by_label("More options").click();
+    settle(&mut harness);
+    harness.get_by_label("Dark appearance").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().theme, AppTheme::Dark);
+    assert_eq!(harness.ctx.theme(), egui::Theme::Dark);
 }
 
 #[test]
@@ -230,6 +232,69 @@ fn tabs_and_fullsize_layout_settle_with_strict_accessibility() {
     settle(&mut harness);
     assert_eq!(harness.state().tab, Tab::Keyboard);
     assert!(harness.query_by_label("Make it your keyboard").is_some());
+}
+
+#[test]
+fn navigation_and_keyboard_are_centered_without_duplicate_controls() {
+    for size in [egui::vec2(1280.0, 820.0), egui::vec2(800.0, 600.0)] {
+        let mut harness = build_harness(size, 1.0, false);
+        settle(&mut harness);
+        let first = harness
+            .get_by_role_and_label(Role::Button, "Keyboard")
+            .rect();
+        let last = harness.get_by_role_and_label(Role::Button, "Test").rect();
+        let center = harness.ctx.content_rect().center().x;
+        assert!(((first.left() + last.right()) * 0.5 - center).abs() < 1.0);
+        assert!(
+            (harness
+                .get_by_label("Make it your keyboard")
+                .rect()
+                .center()
+                .x
+                - center)
+                .abs()
+                < 1.0
+        );
+        let left = harness.get_by_label_contains("Keycap Escape:").rect();
+        let right = harness.get_by_label_contains("Keycap Pause:").rect();
+        assert!(((left.left() + right.right()) * 0.5 - center).abs() < 1.0);
+        assert!(harness.query_by_label("Keyboard device").is_none());
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Label, "Keyboard Studio")
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn tab_transitions_finish_and_reduced_motion_skips_the_fade() {
+    let mut harness = build_harness(egui::vec2(1280.0, 820.0), 1.0, false);
+    settle(&mut harness);
+    let config = harness.state().config.clone();
+    harness
+        .get_by_role_and_label(Role::Button, "Layers")
+        .click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().tab, Tab::Layers);
+    assert!(harness.state().transition_started.is_some());
+    settle(&mut harness);
+    assert!(harness.state().transition_started.is_none());
+    harness.get_by_label("More options").click();
+    settle(&mut harness);
+    harness.get_by_label("Reduce motion").click();
+    settle(&mut harness);
+    assert!(harness.state().reduce_motion);
+    // Close the options menu, then navigate without an animated intermediate frame.
+    harness.key_press(egui::Key::Escape);
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Button, "Keyboard")
+        .click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().tab, Tab::Keyboard);
+    assert!(harness.state().transition_started.is_none());
+    assert_eq!(harness.state().config, config);
 }
 
 #[test]
@@ -450,17 +515,18 @@ fn key_tester_records_logical_key_and_stops_on_escape() {
 }
 
 #[test]
-#[ignore = "renders PNG screenshots into target/gui-review-agora for visual inspection"]
+#[ignore = "renders PNG screenshots into target/gui-review-tokyo for visual inspection"]
 fn render_for_review() {
     let out_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("target")
-        .join("gui-review-agora");
-    std::fs::create_dir_all(&out_dir).expect("failed to create target/gui-review-agora");
+        .join("gui-review-tokyo");
+    std::fs::create_dir_all(&out_dir).expect("failed to create target/gui-review-tokyo");
 
-    // 1. Default Light & Dark Keyboard page at 1280x820, plus Assignment dialog
+    // 1. Tokyo Night defaults, plus the optional light appearance and assignment dialog.
     let mut wide = build_harness(egui::vec2(1280.0, 820.0), 1.0, true);
     settle(&mut wide);
-    assert_eq!(wide.state().theme, AppTheme::Light);
+    assert_eq!(wide.state().theme, AppTheme::Dark);
+    set_app_theme(&mut wide, AppTheme::Light);
     save_review_png(&mut wide, &out_dir, "keyboard-light-1280x820.png");
 
     wide.get_by_label_contains("Keycap Caps Lock:").click();
@@ -474,6 +540,7 @@ fn render_for_review() {
     // 2. Minimum 800x600 Light, Dark, and Assignment dialog
     let mut min_win = build_harness(egui::vec2(800.0, 600.0), 1.0, true);
     settle(&mut min_win);
+    set_app_theme(&mut min_win, AppTheme::Light);
     save_review_png(&mut min_win, &out_dir, "keyboard-light-800x600.png");
 
     set_app_theme(&mut min_win, AppTheme::Dark);
@@ -592,6 +659,7 @@ fn render_for_review() {
 
     // 7. 150% zoom and 150% HiDPI at smallest supported window size (800x600)
     let mut zoom_min = build_harness(egui::vec2(800.0, 600.0), 1.0, true);
+    set_app_theme(&mut zoom_min, AppTheme::Light);
     zoom_min.ctx.set_zoom_factor(1.5);
     save_review_png(
         &mut zoom_min,
@@ -612,6 +680,7 @@ fn render_for_review() {
     );
 
     let mut hidpi_min = build_harness(egui::vec2(800.0, 600.0), 1.5, true);
+    set_app_theme(&mut hidpi_min, AppTheme::Light);
     save_review_png(
         &mut hidpi_min,
         &out_dir,

@@ -2,8 +2,11 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
+    io::{self, Read},
+    os::fd::AsRawFd,
     path::Path,
-    process::Command,
+    process::{Command, Output, Stdio},
+    time::{Duration, Instant},
 };
 
 pub const FORMAT_VERSION: u32 = 3;
@@ -710,6 +713,83 @@ fn binding_conflicts(config: &Config, binds: &[serde_json::Value]) -> Result<Vec
     Ok(issues)
 }
 
+// Bound both compositor stalls and responses, including pipes inherited by descendants.
+fn diagnostic_output(command: &mut Command, timeout: Duration, limit: usize) -> io::Result<Output> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let result = (|| {
+        let mut pipe = child
+            .stdout
+            .take()
+            .ok_or_else(|| io::Error::other("missing stdout"))?;
+        let fd = pipe.as_raw_fd();
+        // The owned pipe remains open while its flags are read and updated.
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let deadline = Instant::now() + timeout;
+        let mut stdout = Vec::new();
+        let mut eof = false;
+        let mut buffer = [0; 4096];
+        loop {
+            if Instant::now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "diagnostic command timed out",
+                ));
+            }
+            for _ in 0..16 {
+                match pipe.read(&mut buffer) {
+                    Ok(0) => {
+                        eof = true;
+                        break;
+                    }
+                    Ok(count) => {
+                        if count > limit.saturating_sub(stdout.len()) {
+                            return Err(io::Error::other("diagnostic response exceeds size limit"));
+                        }
+                        stdout.extend_from_slice(&buffer[..count]);
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error),
+                }
+            }
+            if let Some(status) = child.try_wait()?
+                && eof
+            {
+                return Ok(Output {
+                    status,
+                    stdout,
+                    stderr: Vec::new(),
+                });
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    })();
+    if result.is_err() {
+        let _ = child.kill();
+        if !matches!(child.try_wait(), Ok(Some(_))) {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+    }
+    result
+}
+
+fn hyprctl_output(args: &[&str]) -> io::Result<Output> {
+    diagnostic_output(
+        Command::new("/usr/bin/hyprctl").args(args),
+        Duration::from_secs(5),
+        1_048_576,
+    )
+}
+
 pub fn diagnostics(config: &Config) -> Vec<String> {
     let mut issues = match validate(config) {
         Ok(()) => Vec::new(),
@@ -722,10 +802,7 @@ pub fn diagnostics(config: &Config) -> Vec<String> {
     if config.assignments.is_empty() {
         return issues;
     }
-    match Command::new("/usr/bin/hyprctl")
-        .args(["binds", "-j"])
-        .output()
-    {
+    match hyprctl_output(&["binds", "-j"]) {
         Ok(out) if out.status.success() => {
             match serde_json::from_slice::<serde_json::Value>(&out.stdout) {
                 Ok(serde_json::Value::Array(binds)) => match binding_conflicts(config, &binds) {
@@ -741,10 +818,7 @@ pub fn diagnostics(config: &Config) -> Vec<String> {
                 .into(),
         ),
     }
-    match Command::new("/usr/bin/hyprctl")
-        .args(["devices", "-j"])
-        .output()
-    {
+    match hyprctl_output(&["devices", "-j"]) {
         Ok(out) if out.status.success() => {
             match serde_json::from_slice::<serde_json::Value>(&out.stdout) {
                 Ok(value) if value["keyboards"].is_array() => {
@@ -755,9 +829,7 @@ pub fn diagnostics(config: &Config) -> Vec<String> {
                     }
                     for field in ["layout", "variant", "rules", "model", "options"] {
                         let option = format!("input:kb_{field}");
-                        let global = Command::new("/usr/bin/hyprctl")
-                            .args(["getoption", &option, "-j"])
-                            .output()
+                        let global = hyprctl_output(&["getoption", &option, "-j"])
                             .ok()
                             .filter(|o| o.status.success())
                             .and_then(|o| {
@@ -851,6 +923,51 @@ fn setting_conflicts(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnostic_commands_are_bounded_and_preserve_json() {
+        let output = diagnostic_output(
+            Command::new("/bin/sh").args(["-c", "printf '[{\"key\":\"a\"}]'"]),
+            Duration::from_secs(1),
+            1024,
+        )
+        .unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()[0]["key"],
+            "a"
+        );
+        let started = Instant::now();
+        let error = diagnostic_output(
+            Command::new("/bin/sh").args(["-c", "exec sleep 5"]),
+            Duration::from_millis(40),
+            1024,
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        let error = diagnostic_output(
+            Command::new("/bin/sh").args(["-c", "while :; do printf '0123456789'; done"]),
+            Duration::from_secs(1),
+            32,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("size limit"));
+    }
+
+    #[test]
+    fn diagnostic_timeout_includes_inherited_stdout() {
+        let started = Instant::now();
+        let error = diagnostic_output(
+            Command::new("/bin/sh").args(["-c", "sleep 0.2 & exit 0"]),
+            Duration::from_millis(40),
+            1024,
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
     fn config() -> Config {
         Config {
             version: FORMAT_VERSION,

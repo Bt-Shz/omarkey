@@ -380,7 +380,8 @@ fn run_helper_probe(flag: &str) -> Result<String, String> {
             "Installed helper at {HELPER} could not be started ({e}); install or reinstall the matching native package"
         )
     })?;
-    let bytes = run_child(child, None, "Helper compatibility check", PROBE_TIMEOUT)?;
+    let bytes = run_child(child, None, "Helper compatibility check", PROBE_TIMEOUT)
+        .map_err(|error| format!("Cannot verify installed helper ({flag}). Rebuild and reinstall this checkout with makepkg -fsi. Details: {error}"))?;
     String::from_utf8(bytes)
         .map(|s| s.trim().to_owned())
         .map_err(|_| "Helper version output was not valid UTF-8".into())

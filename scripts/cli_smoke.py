@@ -59,6 +59,15 @@ hold=""
 [layers.mappings]
 ''')
     before = config.read_bytes()
+    oversized = Path(directory) / "oversized.toml"
+    oversized.write_bytes(b"x" * (65536 + 1))
+    fifo = Path(directory) / "import.fifo"
+    os.mkfifo(fifo)
+    for path, message in [(oversized, "Import too large"), (fifo, "Import must be a regular file")]:
+        rejected = subprocess.run([str(binary), "import", str(path)], env=env, text=True,
+                                  capture_output=True, timeout=2)
+        assert rejected.returncode != 0 and message in rejected.stderr, rejected.stderr
+        assert config.read_bytes() == before
     result = subprocess.run([str(binary), "import", "--ascii"], input="invalid-id\n", cwd=directory,
                             env=env, text=True, capture_output=True)
     assert result.returncode != 0 and "Choose keyboard ID" in result.stdout, result.stderr
@@ -69,4 +78,4 @@ hold=""
     assert help_result.returncode == 0 and "Saving a draft does not activate it" in help_result.stdout
     mismatch = subprocess.run([str(binary), "--plugin-version", "99"], env=env, text=True, capture_output=True)
     assert mismatch.returncode != 0 and "Plugin version differs" in mismatch.stderr
-    print("PASS CLI: XDG without HOME, export overwrite protection, flag-like names, incomplete import, usage and version checks")
+    print("PASS CLI: XDG without HOME, export overwrite protection, bounded regular-file imports, flag-like names, incomplete import, usage and version checks")

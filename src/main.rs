@@ -10,7 +10,8 @@ use omarchy_keylayers::{
 };
 use std::{
     fs,
-    io::{self, Write},
+    io::{self, Read, Write},
+    os::unix::fs::OpenOptionsExt,
     process::Command,
 };
 
@@ -72,7 +73,12 @@ fn main() -> Result<()> {
             Ok(())
         }
         Some("import") if args.len() == 2 => {
-            let raw = fs::read(&args[1])?;
+            let file = fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&args[1])?;
+            if !file.metadata()?.is_file() {
+                return Err("Import must be a regular file".into());
+            }
+            let mut raw = Vec::new();
+            file.take(MAX_DRAFT_BYTES as u64 + 1).read_to_end(&mut raw)?;
             if raw.len() > MAX_DRAFT_BYTES {
                 return Err("Import too large".into());
             }

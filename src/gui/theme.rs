@@ -5,9 +5,9 @@ use egui::{
 };
 use std::sync::Arc;
 
-const INTER_REGULAR_TTF: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
+const GEIST_REGULAR_TTF: &[u8] = include_bytes!("../../assets/fonts/Geist-Regular.ttf");
 
-/// Core Agora-inspired light palette tokens and matching dark counterparts.
+/// Tokyo Night dark palette tokens and Agora-inspired light counterparts.
 pub mod tokens {
     use egui::Color32;
 
@@ -28,16 +28,24 @@ pub mod tokens {
     pub const QUIET_VIOLET_LIGHT: Color32 = Color32::from_rgb(124, 95, 211);
     pub const QUIET_VIOLET_TEXT_LIGHT: Color32 = Color32::from_rgb(82, 59, 153);
 
-    // Dark counterpart
-    pub const DARK_CANVAS: Color32 = Color32::from_rgb(17, 20, 27); // #11141B
-    pub const DARK_SURFACE: Color32 = Color32::from_rgb(24, 28, 37); // #181C25
-    pub const DARK_ELEVATED: Color32 = Color32::from_rgb(32, 37, 49);
-    pub const DARK_ELEVATED_HOVER: Color32 = Color32::from_rgb(41, 47, 62);
-    pub const DARK_RECESSED: Color32 = Color32::from_rgb(13, 16, 22);
-    pub const DARK_BORDER: Color32 = Color32::from_rgb(43, 50, 66);
-    pub const DARK_BORDER_STRONG: Color32 = Color32::from_rgb(74, 84, 108);
-    pub const DARK_INK: Color32 = Color32::from_rgb(237, 240, 245); // #EDF0F5
-    pub const DARK_MUTED: Color32 = Color32::from_rgb(147, 156, 176); // #939CB0
+    // Tokyo Night dark palette
+    pub const DARK_CANVAS: Color32 = Color32::from_rgb(26, 27, 38); // #1a1b26
+    pub const DARK_SURFACE: Color32 = Color32::from_rgb(36, 40, 59); // #24283b
+    pub const DARK_ELEVATED: Color32 = Color32::from_rgb(41, 46, 66); // #292e42
+    pub const DARK_ELEVATED_HOVER: Color32 = Color32::from_rgb(52, 59, 88); // #343b58
+    pub const DARK_RECESSED: Color32 = Color32::from_rgb(22, 22, 30); // #16161e
+    pub const DARK_BORDER: Color32 = Color32::from_rgb(59, 66, 97); // #3b4261
+    pub const DARK_BORDER_STRONG: Color32 = Color32::from_rgb(86, 95, 137); // #565f89
+    pub const DARK_INK: Color32 = Color32::from_rgb(192, 202, 245); // #c0caf5
+    pub const DARK_MUTED: Color32 = Color32::from_rgb(154, 165, 206); // #9aa5ce
+
+    // Tokyo Night semantic accents
+    pub const TOKYO_BLUE: Color32 = Color32::from_rgb(122, 162, 247); // #7aa2f7
+    pub const TOKYO_CYAN: Color32 = Color32::from_rgb(125, 207, 255); // #7dcfff
+    pub const TOKYO_VIOLET: Color32 = Color32::from_rgb(187, 154, 247); // #bb9af7
+    pub const TOKYO_GREEN: Color32 = Color32::from_rgb(158, 206, 106); // #9ece6a
+    pub const TOKYO_RED: Color32 = Color32::from_rgb(247, 118, 142); // #f7768e
+    pub const TOKYO_AMBER: Color32 = Color32::from_rgb(224, 175, 104); // #e0af68
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,26 +110,26 @@ impl KeycapPalette {
             Self {
                 tray_fill: tokens::DARK_SURFACE,
                 tray_stroke: tokens::DARK_BORDER,
-                cap_fill: Color32::from_rgb(35, 41, 54),
-                cap_hover_fill: Color32::from_rgb(44, 51, 66),
-                cap_skirt: Color32::from_rgb(16, 19, 26),
-                cap_stroke: Color32::from_rgb(56, 65, 84),
+                cap_fill: tokens::DARK_ELEVATED,
+                cap_hover_fill: tokens::DARK_ELEVATED_HOVER,
+                cap_skirt: tokens::DARK_RECESSED,
+                cap_stroke: Color32::from_rgb(65, 72, 104),
                 legend_text: tokens::DARK_INK,
-                selected_fill: Color32::from_rgb(40, 47, 63),
-                selected_stroke: tokens::DARK_INK,
-                remapped_fill: Color32::from_rgb(44, 32, 36),
-                remapped_stroke: tokens::WARM_RED,
-                remapped_badge_bg: Color32::from_rgb(76, 36, 40),
-                remapped_badge_fg: Color32::from_rgb(252, 180, 174),
-                hold_fill: Color32::from_rgb(35, 30, 52),
-                hold_stroke: Color32::from_rgb(167, 139, 250),
-                hold_badge_bg: Color32::from_rgb(55, 46, 84),
-                hold_badge_fg: Color32::from_rgb(221, 214, 254),
-                live_fill: Color32::from_rgb(23, 49, 38),
-                live_stroke: Color32::from_rgb(91, 185, 138),
-                live_badge_fg: Color32::from_rgb(167, 227, 195),
-                protected_fill: Color32::from_rgb(26, 30, 40),
-                protected_stroke: Color32::from_rgb(45, 52, 68),
+                selected_fill: Color32::from_rgb(45, 58, 94),
+                selected_stroke: tokens::TOKYO_BLUE,
+                remapped_fill: Color32::from_rgb(31, 51, 71),
+                remapped_stroke: tokens::TOKYO_CYAN,
+                remapped_badge_bg: Color32::from_rgb(39, 70, 97),
+                remapped_badge_fg: Color32::from_rgb(184, 236, 255),
+                hold_fill: Color32::from_rgb(43, 36, 68),
+                hold_stroke: tokens::TOKYO_VIOLET,
+                hold_badge_bg: Color32::from_rgb(60, 50, 97),
+                hold_badge_fg: Color32::from_rgb(220, 208, 255),
+                live_fill: Color32::from_rgb(31, 51, 44),
+                live_stroke: tokens::TOKYO_GREEN,
+                live_badge_fg: tokens::TOKYO_GREEN,
+                protected_fill: Color32::from_rgb(31, 34, 48),
+                protected_stroke: Color32::from_rgb(52, 58, 84),
                 protected_badge_fg: tokens::DARK_MUTED,
             }
         } else {
@@ -157,13 +165,13 @@ impl KeycapPalette {
 /// High-contrast keyboard focus outline color that stays visible in both themes.
 pub fn focus_ring_color(visuals: &Visuals) -> Color32 {
     if visuals.dark_mode {
-        tokens::DARK_INK
+        tokens::TOKYO_CYAN
     } else {
         tokens::LIGHT_INK
     }
 }
 
-/// Installs embedded Inter typography, theme visuals, and spacing once on startup.
+/// Installs embedded Geist typography, theme visuals, and spacing once on startup.
 pub fn install_theme_and_styles(ctx: &egui::Context) {
     install_fonts(ctx);
     ctx.set_visuals_of(Theme::Dark, dark_visuals());
@@ -174,14 +182,14 @@ pub fn install_theme_and_styles(ctx: &egui::Context) {
 fn install_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
     fonts.font_data.insert(
-        "inter-regular".to_owned(),
-        Arc::new(FontData::from_static(INTER_REGULAR_TTF)),
+        "geist-regular".to_owned(),
+        Arc::new(FontData::from_static(GEIST_REGULAR_TTF)),
     );
     fonts
         .families
         .entry(FontFamily::Proportional)
         .or_default()
-        .insert(0, "inter-regular".to_owned());
+        .insert(0, "geist-regular".to_owned());
     ctx.set_fonts(fonts);
 }
 
@@ -189,16 +197,16 @@ fn configure_style(style: &mut Style) {
     style.text_styles = [
         (
             TextStyle::Heading,
-            FontId::new(24.0, FontFamily::Proportional),
+            FontId::new(26.0, FontFamily::Proportional),
         ),
-        (TextStyle::Body, FontId::new(15.0, FontFamily::Proportional)),
+        (TextStyle::Body, FontId::new(15.5, FontFamily::Proportional)),
         (
             TextStyle::Button,
             FontId::new(15.0, FontFamily::Proportional),
         ),
         (
             TextStyle::Monospace,
-            FontId::new(13.5, FontFamily::Monospace),
+            FontId::new(14.0, FontFamily::Monospace),
         ),
         (
             TextStyle::Small,
@@ -220,31 +228,33 @@ fn dark_visuals() -> Visuals {
     v.window_fill = tokens::DARK_SURFACE;
     v.extreme_bg_color = tokens::DARK_RECESSED;
     v.faint_bg_color = tokens::DARK_ELEVATED;
-    v.text_edit_bg_color = Some(Color32::from_rgb(20, 24, 33));
+    v.text_edit_bg_color = Some(tokens::DARK_RECESSED);
     v.weak_text_color = Some(tokens::DARK_MUTED);
     v.window_stroke = Stroke::new(1.0, tokens::DARK_BORDER);
     v.window_corner_radius = CornerRadius::same(12);
     v.menu_corner_radius = CornerRadius::same(10);
+    v.code.bg_color = tokens::DARK_RECESSED;
+    v.code.stroke = Stroke::new(1.0, tokens::DARK_BORDER);
     v.window_shadow = Shadow {
         offset: [0, 6],
         blur: 18,
         spread: 0,
-        color: Color32::from_black_alpha(72),
+        color: Color32::from_black_alpha(90),
     };
     v.popup_shadow = Shadow {
         offset: [0, 4],
         blur: 14,
         spread: 0,
-        color: Color32::from_black_alpha(80),
+        color: Color32::from_black_alpha(96),
     };
-    v.hyperlink_color = tokens::DARK_INK;
-    v.warn_fg_color = Color32::from_rgb(245, 178, 72);
-    v.error_fg_color = Color32::from_rgb(242, 118, 110);
+    v.hyperlink_color = tokens::TOKYO_BLUE;
+    v.warn_fg_color = tokens::TOKYO_AMBER;
+    v.error_fg_color = tokens::TOKYO_RED;
     v.selection = Selection {
-        bg_fill: Color32::from_rgb(52, 65, 94),
-        stroke: Stroke::new(1.5, Color32::WHITE),
+        bg_fill: tokens::TOKYO_BLUE,
+        stroke: Stroke::new(1.5, tokens::DARK_RECESSED),
     };
-    v.text_cursor.stroke = Stroke::new(2.0, tokens::DARK_INK);
+    v.text_cursor.stroke = Stroke::new(2.0, tokens::TOKYO_CYAN);
     v.interact_cursor = Some(egui::CursorIcon::PointingHand);
     v.widgets = Widgets {
         noninteractive: WidgetVisuals {
@@ -256,7 +266,7 @@ fn dark_visuals() -> Visuals {
             expansion: 0.0,
         },
         inactive: WidgetVisuals {
-            weak_bg_fill: Color32::from_rgb(27, 32, 43),
+            weak_bg_fill: tokens::DARK_SURFACE,
             bg_fill: tokens::DARK_ELEVATED,
             bg_stroke: Stroke::new(1.0, tokens::DARK_BORDER),
             fg_stroke: Stroke::new(1.0, tokens::DARK_INK),
@@ -266,15 +276,15 @@ fn dark_visuals() -> Visuals {
         hovered: WidgetVisuals {
             weak_bg_fill: tokens::DARK_ELEVATED,
             bg_fill: tokens::DARK_ELEVATED_HOVER,
-            bg_stroke: Stroke::new(1.0, tokens::DARK_BORDER_STRONG),
-            fg_stroke: Stroke::new(1.5, Color32::WHITE),
+            bg_stroke: Stroke::new(1.0, tokens::TOKYO_BLUE),
+            fg_stroke: Stroke::new(1.5, Color32::from_rgb(220, 228, 255)),
             corner_radius: CornerRadius::same(9),
             expansion: 0.0,
         },
         active: WidgetVisuals {
             weak_bg_fill: tokens::DARK_ELEVATED_HOVER,
-            bg_fill: Color32::from_rgb(52, 61, 80),
-            bg_stroke: Stroke::new(1.5, tokens::DARK_INK),
+            bg_fill: Color32::from_rgb(61, 89, 161),
+            bg_stroke: Stroke::new(1.5, tokens::TOKYO_CYAN),
             fg_stroke: Stroke::new(1.5, Color32::WHITE),
             corner_radius: CornerRadius::same(9),
             expansion: 0.0,
@@ -282,8 +292,8 @@ fn dark_visuals() -> Visuals {
         open: WidgetVisuals {
             weak_bg_fill: tokens::DARK_ELEVATED,
             bg_fill: tokens::DARK_ELEVATED_HOVER,
-            bg_stroke: Stroke::new(1.0, tokens::DARK_MUTED),
-            fg_stroke: Stroke::new(1.0, Color32::WHITE),
+            bg_stroke: Stroke::new(1.0, tokens::TOKYO_BLUE),
+            fg_stroke: Stroke::new(1.0, tokens::DARK_INK),
             corner_radius: CornerRadius::same(9),
             expansion: 0.0,
         },

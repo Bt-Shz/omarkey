@@ -11,7 +11,7 @@ Normal key and modifier remapping is the primary task. Layers are optional. Four
 - **Devices**: keyboard names, connection status, per-device geometry selector, and shared-selector warnings. Technical identity and attachment data stay under Details. Explicit device IDs remain an advanced option.
 - **Test**: dedicated Start/Stop controls, held-key chips, and live input highlighting. Escape stops capture. It observes post-remap window input, cannot identify the originating keyboard, and never simulates draft edits.
 
-The header contains icon-and-label pill tabs, **Review changes**, and **More options** (`⋯`). The menu contains Save draft, Undo, appearance, and Help & recovery. Ctrl+S and Ctrl+Z/Ctrl+Y remain available. Draft and worker status stay in the footer; failures remain visible.
+The header contains centered icon-and-label pill tabs, **Review changes**, and **More options** (`⋯`), with no branding or duplicate device picker. The keyboard workspace is centered within a bounded column. The menu contains Save draft, Undo, appearance, Reduce motion, and Help & recovery. Ctrl+S and Ctrl+Z/Ctrl+Y remain available. Draft and worker status stay in the footer; failures remain visible.
 
 **Review changes** validates and explains the proposed mappings. Generated files are available under Configuration details. The explicit 45-second test uses graphical authentication and an independent rollback worker; Keep changes and Revert now remain distinct from saving a draft. Status refresh is explicit to avoid recurring authentication prompts.
 
@@ -19,16 +19,18 @@ The header contains icon-and-label pill tabs, **Review changes**, and **More opt
 
 Reference: supplied Agora screenshots and [Agora Product](https://www.agora.xyz/#Product).
 
-| Role | Light token |
+| Role | Default Tokyo Night token |
 | --- | --- |
-| Canvas | `#FFFFFF` |
-| Surface | `#F7F8FA` |
-| Border | `#E6E8ED` |
-| Primary ink | `#182033` |
-| Secondary text | `#687084` |
-| Remap accent | `#E5544B` |
+| Canvas | `#1A1B26` |
+| Surface | `#24283B` |
+| Border | `#3B4261` |
+| Foreground | `#C0CAF5` |
+| Secondary text | `#9AA5CE` |
+| Selection / remaps / layers | `#7AA2F7` / `#7DCFFF` / `#BB9AF7` |
 
-Inter provides proportional interface text, with clear headings and restrained supporting copy. Thin vector icons replace repeated labels and backend codes; icon controls retain accessible names, hover descriptions, and keyboard focus. Keycaps keep physical legends and small output badges. Protected keys use lock icons. A matching dark appearance remains available.
+Geist provides modern proportional interface text, with clear headings and restrained supporting copy. Thin vector icons replace repeated labels and backend codes; icon controls retain accessible names, hover descriptions, and keyboard focus. Keycaps keep physical legends and small output badges. Protected keys use lock icons. Light appearance remains optional.
+
+Motion is limited to a 160 ms sliding tab pill and a finite workspace fade. It repaints only while transitioning; Reduce motion skips the fade and snaps the pill. Transition tests use a 60 fps input clock so they verify intermediate frames and termination.
 
 The initial page shows the diagram and current mappings. Assignment, creation, trigger selection, and technical details appear on demand. Layouts wrap or scroll at 800×600, 150% zoom, and HiDPI without reducing keycaps below a readable minimum. Render and inspect real UI output after layout changes.
 
@@ -44,7 +46,7 @@ The initial page shows the diagram and current mappings. Assignment, creation, t
 - `src/lib.rs`: UI-independent schema, validation, compiler, presets, and conflict checks.
 - `src/bin/omarchy-keylayers-helper.rs`: privileged ownership checks, transactions, systemd recovery, and independent rollback.
 
-Retain Rust ≥1.95, egui/eframe 0.38, Wayland/X11, Vulkan, keyd ≥2.6.0, and Polkit. No new UI framework or icon dependency is needed. Inter is embedded from its official 4.1 release; its OFL notice ships in the source and native package. Desktop and Omarchy launchers open the GUI directly.
+Retain Rust ≥1.95, egui/eframe 0.38, Wayland/X11, Vulkan, keyd ≥2.6.0, and Polkit. No new UI framework or icon dependency is needed. Geist is embedded from its official Vercel release; its OFL notice ships in the source and native package. Desktop and Omarchy launchers open the GUI directly.
 
 ## Invariants
 
@@ -68,7 +70,9 @@ cargo test --bin omarchy-keylayers gui::visual_tests::render_for_review -- --ign
 python scripts/integration.py --require
 ```
 
-The check script covers formatting, Rust and headless interaction tests, strict Clippy, optimized build, and plugin validation. CLI smoke uses isolated drafts. The ignored render test produces 25 PNGs in `target/gui-review-agora/`: light/dark, full-size and small diagrams, assignment and layer dialogs, separate workspaces, and 150% zoom/HiDPI. Inspect these images; accessibility checks stay enabled. Backend integration uses isolated user/mount namespaces and mocked service boundaries, with an optional pinned real keyd parser/engine fixture.
+The check script covers formatting, Rust and headless interaction tests, strict Clippy, optimized build, and plugin validation. CLI smoke uses isolated drafts, including oversized files and FIFOs. Hyprland probes are bounded to five seconds and 1 MiB of stdout. The ignored render test produces 25 PNGs in `target/gui-review-tokyo/`: light/dark, full-size and small diagrams, assignment and layer dialogs, separate workspaces, and 150% zoom/HiDPI. Inspect these images; accessibility checks stay enabled. Backend integration uses isolated user/mount namespaces and mocked service boundaries, with a pinned real keyd parser/engine fixture.
+
+Readiness checkpoint: 70 Rust tests, 32 isolated integration tests, strict Clippy, CLI smoke, rendering, and native packaging passed locally. Verify the packaged helper reports package `0.1.0`, format `3`, GUI protocol `1`. The currently installed legacy helper lacks the latter probes; real activation requires reinstalling the freshly built package. Live hardware/authentication release gates below remain outstanding.
 
 ## Remaining release gates
 

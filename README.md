@@ -2,12 +2,25 @@
 
 A native graphical editor (`eframe` 0.38) for keyboard remapping on Omarchy. Reassign ordinary keys, swap modifiers, or add optional hold layers. An application launcher and Omarchy plugin open the desktop window directly; `keyd` handles input after confirmation, so the editor does not need to stay open.
 
-Initial target: Omarchy 4.5.0, Linux/systemd, `keyd` 2.6.0 or newer, Wayland or X11 with a Vulkan runtime, and Polkit. This is an early implementation: live hardware input, graphical Polkit flows, rollback under real power failure, touchpad compatibility, and marketplace publication require validation before general distribution. No application can guarantee compatibility with every future system update.
+Target: Omarchy 4.5.0, Linux/systemd, `keyd` 2.6.0 or newer, Wayland or X11 with a Vulkan runtime, and Polkit. Automated GUI, keyd parser/engine, recovery, and native-package checks run locally. Live graphical authentication, physical keyboard behavior, reboot/power-loss recovery, and touchpad interaction still require release validation before general distribution.
+
+## Activate your real keyboard
+
+```bash
+cd /path/to/omarchyKeyboard
+makepkg -fsi
+omarchy-keylayers
+```
+
+`-f` rebuilds the current source even when a package with the same version already exists. Installing the package updates both the GUI and the privileged helper; an older installed helper may share version `0.1.0` while lacking the required format/protocol probes. Run the editor without `--demo`.
+
+In **Devices**, select your real keyboard and choose **Edit keyboard**. Assign a key, then **Review changes → Start 45s test**, authenticate, test in another application, and choose **Keep changes**. The helper starts keyd during the test and enables it after confirmation. Saving a draft alone never activates it. Demo drafts stay separate; create or import a profile for the real device.
 
 ## Native GUI editor
 
+- The header omits branding and the duplicate keyboard picker; device selection lives in **Devices**. Tab selection glides over 160 ms while the new workspace fades in. **More options → Reduce motion** disables these transitions for the session.
 - Four focused tabs: **Keyboard**, **Layers**, **Devices**, and **Test**. Help, appearance, draft saving, and undo live in **More options** (`⋯`).
-- Clickable physical keycaps open a searchable assignment dialog. Inter typography, outlined icons, pill navigation, and light/dark appearances keep the workspace uncluttered.
+- Clickable physical keycaps open a searchable assignment dialog. Geist typography, centered pill navigation, and a Tokyo Night default with an optional light appearance keep the workspace uncluttered.
 - Ordinary key and modifier reassignment (**Normal** remapping) is primary; no layer is needed.
 - Optional named momentary hold layers on any safe key, with **ESDF**, **Vim** (HJKL), and **WASD** presets.
 - Searchable output picker, **Undo**, and **Restore** actions for draft edits.
@@ -34,7 +47,7 @@ The logical key tester reads events delivered to the GUI window after `keyd` and
 
 ### Launch the editor or demo
 
-Build and install the native package with `makepkg -si` (see below), then launch **Keyboard Studio** from the application launcher or run:
+Build and install the native package with `makepkg -fsi` (see below), then launch **Keyboard Studio** from the application launcher or run:
 
 ```bash
 omarchy-keylayers
@@ -48,11 +61,11 @@ cargo run --bin omarchy-keylayers
 ```
 
 - `--demo` opens an isolated sandbox with a synthetic keyboard and stores drafts under `omarchy-keylayers/demo/`; it cannot change system mappings.
-- Running with no flag targets your real attached keyboards. Exploring drafts works from `cargo run`, but **applying changes to real devices requires installing the matching native package with `makepkg -si`** so `/usr/lib/omarchy-keylayers/helper` is installed and matches the editor version.
+- Running with no flag targets your real attached keyboards. Exploring drafts works from `cargo run`, but **applying changes to real devices requires installing the matching native package with `makepkg -fsi`** so `/usr/lib/omarchy-keylayers/helper` is installed and matches the editor version.
 
 ### Choose your keyboard and diagram
 
-1. Open **Devices** (or the device selector) and pick the keyboard you want to edit. A laptop's built-in keyboard may appear as **AT Translated Set 2 keyboard** rather than the laptop model.
+1. Open **Devices**, choose the keyboard you want to edit, and click **Edit keyboard**. A laptop's built-in keyboard may appear as **AT Translated Set 2 keyboard** rather than the laptop model.
 2. Pick the closest physical diagram (`ANSI TKL`, `ISO TKL`, `ANSI full-size`, `ISO full-size`, or `ANSI 60%`). **Full-size** includes a numpad, **TKL** omits it, **60%** is compact; **ANSI** has a horizontal Enter key, while **ISO** has a tall Enter key and an extra key beside Left Shift.
 3. Verify that the keys you want to edit appear where expected. Linux drivers can advertise ISO or numpad keys that a laptop lacks; manual layout choices are saved per device in `ui.toml` and only affect the drawing.
 
@@ -100,10 +113,10 @@ Build and package as an ordinary user, never as root:
 cd /path/to/omarchyKeyboard
 cargo build --release --locked
 cargo test --locked
-makepkg -si
+makepkg -fsi
 ```
 
-`makepkg -si` installs `/usr/bin/omarchy-keylayers`, `/usr/lib/omarchy-keylayers/helper`, the Polkit authentication policy, systemd recovery units, and the **Keyboard Studio** desktop entry (`Terminal=false`). Installing the package does not activate any keyboard mapping. The GUI requires helper protocol 1; reinstall the package after this GUI rewrite even when the package version still reads `0.1.0`.
+`makepkg -fsi` installs `/usr/bin/omarchy-keylayers`, `/usr/lib/omarchy-keylayers/helper`, the Polkit authentication policy, systemd recovery units, and the **Keyboard Studio** desktop entry (`Terminal=false`). Installing the package does not activate any keyboard mapping. The GUI requires helper protocol 1; reinstall the package after this GUI rewrite even when the package version still reads `0.1.0`.
 
 ### Launchers and Omarchy plugin
 
@@ -114,7 +127,7 @@ omarchy plugin add <repository-url> --enable
 omarchy-shell shell summon shz.keylayers '{}'
 ```
 
-Plugin installation does not build or install the native package. `Launcher.qml` passes `--plugin-version` to `omarchy-keylayers`, which refuses mismatched plugin and native package versions. Whenever you update this checkout, rebuild and reinstall the native package with `makepkg -si` so the installed helper matches the GUI and schema version.
+Plugin installation does not build or install the native package. `Launcher.qml` passes `--plugin-version` to `omarchy-keylayers`, which refuses mismatched plugin and native package versions. Whenever you update this checkout, rebuild and reinstall the native package with `makepkg -fsi` so the installed helper matches the GUI and schema version.
 
 ## CLI and TOML schema
 
@@ -195,7 +208,7 @@ python scripts/integration.py --require
 ```
 
 - `scripts/check.sh` runs formatting (`cargo fmt --all -- --check`), `cargo test --locked` (including `egui_kittest` headless UI tests), Clippy (`-D warnings`), a release build, and `omarchy plugin validate .`.
-- `gui::tests` exercises GUI interactions without a display. The ignored `render_for_review` test uses a GPU or Mesa software renderer to write dark/light, full-size, small-window, dialog, and 150% zoom PNGs under `target/gui-review-agora/` for visual inspection.
+- `gui::tests` exercises GUI interactions without a display. The ignored `render_for_review` test uses a GPU or Mesa software renderer to write dark/light, full-size, small-window, dialog, and 150% zoom PNGs under `target/gui-review-tokyo/` for visual inspection.
 - `scripts/integration.py --require` runs 32 namespace-isolated helper backend tests inside an unprivileged user/mount namespace and chroot with keyd/systemd boundaries mocked (`--require` turns missing namespace support into a failure instead of a skip). If `target/keyd-fixture/usr/bin/keyd` is present, it also checks generated configs against the real `keyd` parser, and the optional pinned `keyd` 2.6.0 engine fixture (`--prepare-keyd-engine HelperIntegration.test_multilayer_engine_events`) tests multilayer precedence, fallthrough, and modifier inheritance in memory without accessing host devices.
 - `scripts/cli_smoke.py` checks headless CLI exports, overwrite protection, canceled imports, flag-like filenames, XDG paths, usage, and plugin version errors. Terminal smoke and preview scripts have been removed.
 

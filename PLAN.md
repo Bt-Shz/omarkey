@@ -1,4 +1,4 @@
-# Keyboard Studio GUI roadmap
+# omarkey GUI roadmap
 
 Updated 2026-12-07. Native Rust GUI and Agora-inspired redesign implemented. Live Polkit and physical keyboard release validation remain outstanding; development has not changed host keyboard mappings.
 
@@ -44,7 +44,7 @@ The initial page shows the diagram and current mappings. Assignment, creation, t
 - `src/storage.rs`: bounded, atomic draft/preference persistence and non-overwriting migration backups.
 - `src/service.rs`: bounded helper communication, compatibility probes, diagnostics, and graphical authentication on worker threads.
 - `src/lib.rs`: UI-independent schema, validation, compiler, presets, and conflict checks.
-- `src/bin/omarchy-keylayers-helper.rs`: privileged ownership checks, transactions, systemd recovery, and independent rollback.
+- `src/bin/omarkey-helper.rs`: privileged ownership checks, transactions, systemd recovery, and independent rollback.
 
 Retain Rust ≥1.95, egui/eframe 0.38, Wayland/X11, Vulkan, keyd ≥2.6.0, and Polkit. No new UI framework or icon dependency is needed. Geist is embedded from its official Vercel release; its OFL notice ships in the source and native package. Desktop and Omarchy launchers open the GUI directly.
 
@@ -66,7 +66,7 @@ Use `egui`, `egui-ui-design`, `egui-kittest`, `eframe-project`, and `frontend-de
 ```bash
 bash scripts/check.sh
 python scripts/cli_smoke.py
-cargo test --bin omarchy-keylayers gui::visual_tests::render_for_review -- --ignored --nocapture
+cargo test --bin omarkey gui::visual_tests::render_for_review -- --ignored --nocapture
 python scripts/integration.py --require
 ```
 

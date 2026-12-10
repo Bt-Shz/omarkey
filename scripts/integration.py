@@ -175,7 +175,7 @@ class HelperIntegration(unittest.TestCase):
         for directory in ["etc/keyd", STATE, "usr/bin", "usr/lib/omarchy-keylayers", "run/mock", "bin", "dev"]:
             (self.root / directory).mkdir(parents=True, exist_ok=True)
         os.chmod(self.root / STATE, 0o700)
-        install_binary(REPO / "target/debug/omarchy-keylayers-helper", self.root / HELPER.lstrip("/"))
+        install_binary(REPO / "target/debug/omarkey-helper", self.root / HELPER.lstrip("/"))
         install_binary("/bin/sh", self.root / "bin/sh")
         install_binary("/usr/bin/rm", self.root / "usr/bin/rm")
         install_binary("/usr/bin/sleep", self.root / "usr/bin/sleep")
@@ -644,7 +644,7 @@ if __name__ == "__main__":
         if check.returncode:
             print("SKIP: unprivileged user/mount namespaces are unavailable", file=sys.stderr)
             sys.exit(1 if "--require" in sys.argv else 0)
-        subprocess.run(["cargo", "build", "--locked", "--bin", "omarchy-keylayers-helper"], cwd=REPO, check=True)
+        subprocess.run(["cargo", "build", "--locked", "--bin", "omarkey-helper"], cwd=REPO, check=True)
         selected = [arg for arg in sys.argv[1:] if not arg.startswith("--")]
         sys.exit(subprocess.run(["unshare", "-Ur", "-m", sys.executable, str(Path(__file__).resolve()), "--inside", *selected], cwd=REPO).returncode)
     unittest.main(argv=[sys.argv[0], *[arg for arg in sys.argv[1:] if arg != "--inside"]], verbosity=2)

@@ -2378,7 +2378,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "omarchy-keylayers"
+name = "omarkey"
 version = "0.1.0"
 dependencies = [
  "eframe",

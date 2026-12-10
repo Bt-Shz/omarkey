@@ -448,7 +448,7 @@ fn navigation_and_keyboard_are_centered_without_duplicate_controls() {
         assert!(harness.query_by_label("Keyboard device").is_none());
         assert!(
             harness
-                .query_by_role_and_label(Role::Label, "Keyboard Studio")
+                .query_by_role_and_label(Role::Label, "omarkey")
                 .is_none()
         );
     }

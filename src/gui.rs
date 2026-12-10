@@ -74,11 +74,7 @@ pub fn launch(demo: bool) -> Result<(), String> {
         Ok((config, preferences)) => (config, preferences, None),
         Err(error) => (Config::default(), BTreeMap::new(), Some(error)),
     };
-    let title = if demo {
-        "Keyboard Studio (Demo)"
-    } else {
-        "Keyboard Studio"
-    };
+    let title = if demo { "omarkey (Demo)" } else { "omarkey" };
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(title)
@@ -1388,9 +1384,9 @@ impl KeylayersApp {
 
     fn update_window_title(&mut self, ctx: &egui::Context) {
         let mut title = if self.demo {
-            "Keyboard Studio (Demo)".to_string()
+            "omarkey (Demo)".to_string()
         } else {
-            "Keyboard Studio".to_string()
+            "omarkey".to_string()
         };
         if self.dirty() {
             title.push_str(" *");
@@ -1595,7 +1591,7 @@ impl KeylayersApp {
             egui::CollapsingHeader::new("Input and device details").show(ui, |ui| {
                 ui.label("Test receives logical input after system remapping. It cannot identify the physical keyboard or simulate drafts.");
                 ui.label("Diagram suggestions are approximate. Identical keyboards sharing an ID receive the same remaps.");
-                ui.label("Terminal recovery: omarchy-keylayers disable");
+                ui.label("Terminal recovery: omarkey disable");
             });
         });
     }
@@ -1650,7 +1646,7 @@ impl eframe::App for KeylayersApp {
                 );
                 ui.add_space(6.0);
                 ui.label(RichText::new(err).monospace());
-                ui.label("Your saved files have been preserved. Repair config.toml or ui.toml, then reopen Keyboard Studio.");
+                ui.label("Your saved files have been preserved. Repair config.toml or ui.toml, then reopen omarkey.");
                 return;
             }
 

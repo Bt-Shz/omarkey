@@ -1,16 +1,16 @@
 post_install() {
   systemctl daemon-reload
-  printf '%s\n' 'Keylayers installed; no mappings activated. Run omarchy-keylayers to configure.'
+  printf '%s\n' 'omarkey installed; no mappings activated. Run omarkey to configure.'
 }
 
 post_upgrade() {
   systemctl daemon-reload
-  printf '%s\n' 'Keylayers updated; existing confirmed mappings retained.'
+  printf '%s\n' 'omarkey updated; existing confirmed mappings retained.'
 }
 
 pre_remove() {
   if ! /usr/lib/omarchy-keylayers/helper disable; then
-    printf '%s\n' 'WARNING: Keylayers cleanup failed. Pacman may continue removal despite this error. Reinstall this package to recover the helper, then resolve the reported conflict and disable mappings before removing it again.' >&2
+    printf '%s\n' 'WARNING: omarkey cleanup failed. Pacman may continue removal despite this error. Reinstall this package to recover the helper, then resolve the reported conflict and disable mappings before removing it again.' >&2
     return 1
   fi
   systemctl disable omarchy-keylayers-recover.service

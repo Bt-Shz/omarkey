@@ -7,8 +7,8 @@ import tempfile
 import tomllib
 
 repo = Path(__file__).resolve().parents[1]
-binary = repo / "target/debug/omarchy-keylayers"
-subprocess.run(["cargo", "build", "--locked", "--bin", "omarchy-keylayers"], cwd=repo, check=True)
+binary = repo / "target/debug/omarkey"
+subprocess.run(["cargo", "build", "--locked", "--bin", "omarkey"], cwd=repo, check=True)
 
 with tempfile.TemporaryDirectory(prefix="keylayers-cli-") as directory:
     env = {"PATH": os.defpath, "XDG_CONFIG_HOME": directory}
@@ -76,6 +76,7 @@ hold=""
     assert unknown.returncode != 0 and "Usage:" in unknown.stderr
     help_result = subprocess.run([str(binary), "--help"], env=env, text=True, capture_output=True)
     assert help_result.returncode == 0 and "Saving a draft does not activate it" in help_result.stdout
+    assert "Usage: omarkey [COMMAND]" in help_result.stdout
     mismatch = subprocess.run([str(binary), "--plugin-version", "99"], env=env, text=True, capture_output=True)
     assert mismatch.returncode != 0 and "Plugin version differs" in mismatch.stderr
     print("PASS CLI: XDG without HOME, export overwrite protection, bounded regular-file imports, flag-like names, incomplete import, usage and version checks")

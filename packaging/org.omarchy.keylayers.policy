@@ -2,9 +2,9 @@
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
   "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
-  <vendor>Keyboard Studio</vendor>
+  <vendor>omarkey</vendor>
   <action id="org.omarchy.keylayers.manage">
-    <description>Manage Keyboard Studio remaps</description>
+    <description>Manage omarkey remaps</description>
     <message>Authentication is required to test or restore keyboard mappings</message>
     <defaults>
       <allow_any>auth_admin</allow_any>

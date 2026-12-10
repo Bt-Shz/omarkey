@@ -9,7 +9,7 @@ Item {
     property string omarchyPath: ""
 
     function open(payloadJson) {
-        Quickshell.execDetached(["omarchy-keylayers", "--plugin-version", "0.1.0"])
+        Quickshell.execDetached(["omarkey", "--plugin-version", "0.1.0"])
     }
 
     function close() {}

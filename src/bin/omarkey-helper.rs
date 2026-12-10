@@ -686,7 +686,7 @@ fn run() -> Result<()> {
 
 fn main() {
     if let Err(error) = run() {
-        eprintln!("omarchy-keylayers-helper: {error}");
+        eprintln!("omarkey-helper: {error}");
         std::process::exit(1);
     }
 }

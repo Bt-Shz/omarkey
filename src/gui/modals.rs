@@ -278,7 +278,7 @@ pub fn show_disable_confirm_modal(ui: &Ui, busy: bool) -> ModalAction {
         ui.set_max_width(460.0);
         ui.heading("Disable active mappings");
         ui.add_space(6.0);
-        ui.label("This removes all keyd configurations managed by omarchy-keylayers and restores original keyboard behavior. Your saved draft files stay intact.");
+        ui.label("This removes all keyd configurations managed by omarkey and restores original keyboard behavior. Your saved draft files stay intact.");
         ui.add_space(10.0);
         ui.separator();
         ui.add_space(6.0);

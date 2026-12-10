@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Keyboard Studio
+Name=omarkey
 Comment=Remap keyboard keys and modifiers with optional layers
-Exec=omarchy-keylayers
+Exec=omarkey
 Icon=input-keyboard
 Terminal=false
 Categories=Settings;HardwareSettings;
